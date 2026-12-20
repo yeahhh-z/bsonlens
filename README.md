@@ -81,15 +81,35 @@
 | 数据库访问 | `pymongo` 4.x，直连 MongoDB / DocumentDB 兼容实例 |
 | 桌面容器 | `pywebview` + Microsoft Edge WebView2 |
 | 桌面打包 | PyInstaller `--onedir --windowed` |
+| 安装程序 | Inno Setup 6（可选安装路径、快捷方式、卸载入口） |
 | 密码保护 | Windows DPAPI（`crypt32`）本机用户级加密 |
 | 界面配置 | 浏览器 `localStorage` + 本机 JSON 文件 |
+
+## 下载安装（GitHub Releases）
+
+前往 [Releases](https://github.com/yeahhh-z/bsonlens/releases/latest) 下载发布文件：
+
+| 文件 | 说明 |
+| --- | --- |
+| `BsonLens-Setup-1.0.0-x64.exe` | **推荐**，标准 Windows 安装程序（Inno Setup） |
+| `BsonLens_Windows_x64.zip` | 绿色免安装便携版，解压后运行 `BsonLens.exe` |
+| `SHA256SUMS.txt` | 发布文件 SHA-256 校验值 |
+
+使用安装程序时：
+
+1. 运行 `BsonLens-Setup-1.0.0-x64.exe`，按向导选择「仅为我安装」或「为所有用户安装」；
+2. 在「选择目标位置」页面可修改安装目录（「仅为我安装」默认 `%LOCALAPPDATA%\Programs\BsonLens`，「为所有用户安装」默认 `C:\Program Files\BsonLens`）；
+3. 勾选是否创建桌面快捷方式，安装程序同时会创建开始菜单快捷方式与卸载入口；
+4. 安装完成后可直接启动 BsonLens，首次打开为空配置界面，按下方步骤添加 MongoDB 连接即可。
+
+> 系统要求：Windows 10 / 11 x64；桌面窗口依赖 Microsoft Edge WebView2 Runtime（Windows 11 通常已预装）。安装包不包含任何个人连接配置或密码。
 
 ## 快速开始
 
 ### 环境要求
 
 - Windows 10 / 11（桌面窗口依赖 WebView2 Runtime，Windows 11 通常已内置）
-- Python 3.9 及以上
+- 从源码运行需要 Python 3.9 及以上；使用安装包无需安装 Python
 - 可访问的 MongoDB 实例（本地或远程，仅连接时需要）
 
 ### 方式一：源码直接运行（浏览器模式）
@@ -138,6 +158,22 @@ python bsonlens_desktop.py
 
 打包完成后直接运行 `dist\BsonLens\BsonLens.exe` 即可。
 
+### 方式四：制作 Windows 安装程序（Inno Setup）
+
+先安装 [Inno Setup 6](https://jrsoftware.org/isdl.php)，并确保已执行 `build_desktop.bat` 生成 `dist\BsonLens\BsonLens.exe`，然后运行：
+
+```powershell
+.\build_installer.bat
+```
+
+脚本会调用 Inno Setup 的 `ISCC.exe` 编译 `installer\BsonLens.iss`，输出：
+
+```text
+release\BsonLens-Setup-1.0.0-x64.exe
+```
+
+安装脚本配置位于 `installer\BsonLens.iss`，中文界面翻译位于 `installer\ChineseSimplified.isl`。
+
 ## 首次使用
 
 1. 点击左侧「＋ 新建」，填写连接名称、MongoDB URI、默认数据库与默认集合等信息（可填用户名/密码）。
@@ -178,6 +214,10 @@ bsonlens/
 ├── bsonlens_desktop.py         # pywebview 桌面入口
 ├── start_bsonlens.bat          # 浏览器模式启动脚本
 ├── build_desktop.bat           # PyInstaller 桌面版构建脚本
+├── build_installer.bat         # Inno Setup 安装程序构建脚本
+├── installer/
+│   ├── BsonLens.iss            # Inno Setup 安装脚本
+│   └── ChineseSimplified.isl   # 简体中文安装界面翻译
 ├── docs/screenshots/           # README 界面截图
 ├── .gitignore                  # 排除个人连接配置、日志与构建产物
 └── README.md
