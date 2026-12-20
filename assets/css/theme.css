@@ -1,0 +1,342 @@
+/* Mongo Query Studio - 主题变量层
+ * 4 套外观: dark(夜航·默认) / light(白昼) / midnight(极夜) / sepia(暖纸)
+ * 通过 <html data-theme="..."> 切换; 首屏由 index.html 内联脚本提前设置避免闪烁
+ */
+
+:root {
+  --font-sans: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+/* ---------- 夜航 · 深色 (默认) ---------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0b1016;
+  --bg-glow-1: rgba(76, 154, 255, .08);
+  --bg-glow-2: rgba(45, 212, 167, .05);
+
+  --panel: #121a24;
+  --panel-2: #162130;
+  --panel-3: #1b293b;
+  --border: #223247;
+  --border-soft: rgba(34, 50, 71, .65);
+  --border-hover: #35506e;
+
+  --text: #e2eaf3;
+  --text-2: #cfe1f6;
+  --muted: #8b9db3;
+  --faint: #5f7389;
+
+  --accent: #4c9aff;
+  --accent-text: #9ecbff;
+  --accent-soft: rgba(76, 154, 255, .14);
+  --num-text: #79c0ff;
+
+  --code-bg: #0a0f16;
+  --code-text: #a8cfff;
+  --input-bg: #0d141d;
+  --focus-ring: rgba(76, 154, 255, .18);
+
+  --table-bg: #0c121a;
+  --table-head-bg: #162131;
+  --row-hover: rgba(76, 154, 255, .07);
+
+  --inset-bg: rgba(0, 0, 0, .16);
+  --topbar-bg: rgba(11, 16, 22, .86);
+  --sidebar-bg: rgba(13, 19, 27, .55);
+  --drawer-bg: #0f161f;
+
+  --toast-bg: #1b2635;
+  --toast-text: #e2eaf3;
+  --toast-border: rgba(51, 73, 96, .5);
+  --mask-bg: rgba(3, 6, 10, .55);
+
+  --green: #3fb950;
+  --green-soft: rgba(63, 185, 80, .14);
+  --ok-text: #8fe3bd;
+  --ok-border: rgba(63, 185, 80, .4);
+
+  --red: #f85149;
+  --red-soft: rgba(248, 81, 73, .12);
+  --err-text: #ff8b83;
+  --err-border: rgba(248, 81, 73, .4);
+
+  --amber: #d29922;
+  --amber-soft: rgba(210, 153, 34, .12);
+  --warn-text: #e3b341;
+  --warn-border: rgba(210, 153, 34, .4);
+
+  --purple-text: #c8a8ff;
+  --purple-soft: rgba(163, 113, 247, .08);
+  --purple-border: rgba(163, 113, 247, .35);
+
+  --ro-text: #ffb454;
+  --ro-bg: rgba(255, 138, 68, .1);
+  --ro-border: rgba(255, 138, 68, .35);
+
+  --scroll-thumb: #26364a;
+  --scroll-thumb-hover: #33475f;
+  --selection: rgba(76, 154, 255, .35);
+
+  --primary-a: #4c9aff;
+  --primary-b: #2f6fe0;
+  --primary-border: #3f82ee;
+  --primary-text: #ffffff;
+  --primary-shadow: rgba(46, 111, 226, .35);
+
+  --brand-a: #2f6fe0;
+  --brand-b: #4c9aff;
+  --brand-c: #36c5a0;
+  --brand-shadow: rgba(76, 154, 255, .35);
+}
+
+/* ---------- 白昼 · 浅色 ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f4f6fa;
+  --bg-glow-1: rgba(76, 154, 255, .10);
+  --bg-glow-2: rgba(45, 212, 167, .08);
+
+  --panel: #ffffff;
+  --panel-2: #f2f6fb;
+  --panel-3: #e8eef7;
+  --border: #d6dfeb;
+  --border-soft: rgba(190, 203, 220, .75);
+  --border-hover: #aebfd4;
+
+  --text: #1c2733;
+  --text-2: #2c3e52;
+  --muted: #5c6f85;
+  --faint: #8696aa;
+
+  --accent: #2f6fe0;
+  --accent-text: #1c5bc7;
+  --accent-soft: rgba(47, 111, 224, .12);
+  --num-text: #1c5bc7;
+
+  --code-bg: #f6f8fc;
+  --code-text: #23508f;
+  --input-bg: #ffffff;
+  --focus-ring: rgba(47, 111, 224, .18);
+
+  --table-bg: #ffffff;
+  --table-head-bg: #eef2f8;
+  --row-hover: rgba(47, 111, 224, .06);
+
+  --inset-bg: rgba(15, 40, 80, .04);
+  --topbar-bg: rgba(255, 255, 255, .88);
+  --sidebar-bg: rgba(248, 250, 253, .75);
+  --drawer-bg: #ffffff;
+
+  --toast-bg: #243244;
+  --toast-text: #f3f7fc;
+  --toast-border: rgba(255, 255, 255, .15);
+  --mask-bg: rgba(20, 30, 45, .35);
+
+  --green: #1f9d4d;
+  --green-soft: rgba(31, 157, 77, .14);
+  --ok-text: #177a3c;
+  --ok-border: rgba(31, 157, 77, .4);
+
+  --red: #d63a32;
+  --red-soft: rgba(214, 58, 50, .10);
+  --err-text: #c0332c;
+  --err-border: rgba(214, 58, 50, .4);
+
+  --amber: #b7791f;
+  --amber-soft: rgba(183, 121, 31, .12);
+  --warn-text: #8f5d0e;
+  --warn-border: rgba(183, 121, 31, .4);
+
+  --purple-text: #7a45d6;
+  --purple-soft: rgba(122, 69, 214, .08);
+  --purple-border: rgba(122, 69, 214, .32);
+
+  --ro-text: #a9540d;
+  --ro-bg: rgba(255, 138, 68, .14);
+  --ro-border: rgba(220, 120, 40, .4);
+
+  --scroll-thumb: #c3cfdf;
+  --scroll-thumb-hover: #a9b9cd;
+  --selection: rgba(47, 111, 224, .25);
+
+  --primary-a: #4c9aff;
+  --primary-b: #2f6fe0;
+  --primary-border: #3f82ee;
+  --primary-text: #ffffff;
+  --primary-shadow: rgba(46, 111, 226, .28);
+
+  --brand-a: #2f6fe0;
+  --brand-b: #4c9aff;
+  --brand-c: #36c5a0;
+  --brand-shadow: rgba(47, 111, 224, .25);
+}
+
+/* ---------- 极夜 · 纯黑 OLED ---------- */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+
+  --bg: #05070a;
+  --bg-glow-1: rgba(76, 154, 255, .05);
+  --bg-glow-2: rgba(45, 212, 167, .04);
+
+  --panel: #0c1016;
+  --panel-2: #11161e;
+  --panel-3: #171e28;
+  --border: #1c2532;
+  --border-soft: rgba(28, 37, 50, .8);
+  --border-hover: #2a3a50;
+
+  --text: #e6edf5;
+  --text-2: #c8d6e8;
+  --muted: #7f90a5;
+  --faint: #526376;
+
+  --accent: #5aa2ff;
+  --accent-text: #8fc4ff;
+  --accent-soft: rgba(90, 162, 255, .14);
+  --num-text: #8fc4ff;
+
+  --code-bg: #03060a;
+  --code-text: #a8cfff;
+  --input-bg: #070b10;
+  --focus-ring: rgba(90, 162, 255, .2);
+
+  --table-bg: #05090e;
+  --table-head-bg: #0e141c;
+  --row-hover: rgba(90, 162, 255, .07);
+
+  --inset-bg: rgba(255, 255, 255, .02);
+  --topbar-bg: rgba(5, 7, 10, .88);
+  --sidebar-bg: rgba(6, 9, 13, .6);
+  --drawer-bg: #0a0e14;
+
+  --toast-bg: #131b26;
+  --toast-text: #e6edf5;
+  --toast-border: rgba(255, 255, 255, .12);
+  --mask-bg: rgba(0, 0, 0, .68);
+
+  --green: #3fb950;
+  --green-soft: rgba(63, 185, 80, .14);
+  --ok-text: #62d470;
+  --ok-border: rgba(63, 185, 80, .4);
+
+  --red: #f85149;
+  --red-soft: rgba(248, 81, 73, .12);
+  --err-text: #ff8b83;
+  --err-border: rgba(248, 81, 73, .4);
+
+  --amber: #d29922;
+  --amber-soft: rgba(210, 153, 34, .12);
+  --warn-text: #e3b341;
+  --warn-border: rgba(210, 153, 34, .4);
+
+  --purple-text: #c8a8ff;
+  --purple-soft: rgba(163, 113, 247, .10);
+  --purple-border: rgba(163, 113, 247, .3);
+
+  --ro-text: #ffb454;
+  --ro-bg: rgba(255, 138, 68, .1);
+  --ro-border: rgba(255, 138, 68, .35);
+
+  --scroll-thumb: #1c2735;
+  --scroll-thumb-hover: #2a3a50;
+  --selection: rgba(90, 162, 255, .35);
+
+  --primary-a: #4c9aff;
+  --primary-b: #2f6fe0;
+  --primary-border: #3f82ee;
+  --primary-text: #ffffff;
+  --primary-shadow: rgba(46, 111, 226, .35);
+
+  --brand-a: #2f6fe0;
+  --brand-b: #4c9aff;
+  --brand-c: #36c5a0;
+  --brand-shadow: rgba(76, 154, 255, .3);
+}
+
+/* ---------- 暖纸 · 护眼 ---------- */
+:root[data-theme="sepia"] {
+  color-scheme: light;
+
+  --bg: #f3ead8;
+  --bg-glow-1: rgba(197, 140, 60, .12);
+  --bg-glow-2: rgba(120, 150, 90, .08);
+
+  --panel: #fbf5e8;
+  --panel-2: #f5ecd9;
+  --panel-3: #ecdfc6;
+  --border: #dbcbaa;
+  --border-soft: rgba(203, 186, 152, .75);
+  --border-hover: #c3ad85;
+
+  --text: #3b3223;
+  --text-2: #4d4130;
+  --muted: #776a54;
+  --faint: #9b8d76;
+
+  --accent: #b0661f;
+  --accent-text: #8f4d12;
+  --accent-soft: rgba(176, 102, 31, .13);
+  --num-text: #8f4d12;
+
+  --code-bg: #efe5d0;
+  --code-text: #5a4320;
+  --input-bg: #fffaf0;
+  --focus-ring: rgba(176, 102, 31, .2);
+
+  --table-bg: #fdf8ec;
+  --table-head-bg: #f0e5cf;
+  --row-hover: rgba(176, 102, 31, .07);
+
+  --inset-bg: rgba(90, 65, 20, .04);
+  --topbar-bg: rgba(251, 245, 232, .88);
+  --sidebar-bg: rgba(245, 236, 217, .6);
+  --drawer-bg: #fbf5e8;
+
+  --toast-bg: #3b3223;
+  --toast-text: #f8f1e2;
+  --toast-border: rgba(255, 255, 255, .12);
+  --mask-bg: rgba(60, 45, 20, .35);
+
+  --green: #4f8a3d;
+  --green-soft: rgba(79, 138, 61, .15);
+  --ok-text: #3d6f2e;
+  --ok-border: rgba(79, 138, 61, .4);
+
+  --red: #b8453a;
+  --red-soft: rgba(184, 69, 58, .1);
+  --err-text: #a2382f;
+  --err-border: rgba(184, 69, 58, .4);
+
+  --amber: #a37820;
+  --amber-soft: rgba(163, 120, 32, .13);
+  --warn-text: #84600f;
+  --warn-border: rgba(163, 120, 32, .42);
+
+  --purple-text: #7a4b9e;
+  --purple-soft: rgba(122, 75, 158, .1);
+  --purple-border: rgba(122, 75, 158, .3);
+
+  --ro-text: #94540f;
+  --ro-bg: rgba(176, 102, 31, .12);
+  --ro-border: rgba(176, 102, 31, .4);
+
+  --scroll-thumb: #d2c1a0;
+  --scroll-thumb-hover: #bda77e;
+  --selection: rgba(176, 102, 31, .22);
+
+  --primary-a: #c07a2d;
+  --primary-b: #9a5a16;
+  --primary-border: #ab6520;
+  --primary-text: #ffffff;
+  --primary-shadow: rgba(154, 90, 22, .3);
+
+  --brand-a: #a85f1c;
+  --brand-b: #c98435;
+  --brand-c: #7d9a55;
+  --brand-shadow: rgba(154, 90, 22, .25);
+}

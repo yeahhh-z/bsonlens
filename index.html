@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BsonLens · MongoDB 可视化查询与数据分析客户端</title>
+<script>
+(function () {
+  try {
+    if (new URLSearchParams(location.search).has('desktop') || window.pywebview) {
+      document.documentElement.setAttribute('data-desktop', '1');
+    }
+    var t = localStorage.getItem('mqs_theme');
+    if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t || 'dark');
+    var f = localStorage.getItem('mqs_font');
+    if (f) document.documentElement.style.setProperty('--font-sans', f);
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  }
+})();
+</script>
+<link rel="stylesheet" href="assets/css/theme.css">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">B</div>
+        <div class="brand-text">
+          <div class="brand-title">BsonLens</div>
+          <div class="brand-sub">MongoDB 可视化查询与数据分析客户端</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="conn-pill checking" id="connPill"><span class="dot"></span><span id="connText">连接中…</span></div>
+        <div class="pane-toggles" aria-label="左右栏显示控制">
+          <button class="btn slim pane-toggle" id="btnToggleLeft" type="button" title="折叠/展开左栏（连接与字段字典）" aria-pressed="true">◧ 左栏</button>
+          <button class="btn slim pane-toggle" id="btnToggleRight" type="button" title="折叠/展开右栏（筛选条件与执行选项）" aria-pressed="true">◨ 右栏</button>
+        </div>
+                <label class="theme-pick" title="切换外观主题">
+          <span class="theme-ico" aria-hidden="true">◐</span>
+          <select id="themeSelect" class="select theme-select" aria-label="外观主题"></select>
+        </label>
+        <div class="write-mode-wrap">
+          <button class="btn write-mode-btn safe" id="btnWriteMode" type="button" aria-haspopup="menu" aria-expanded="false" title="写入安全模式：安全确认（点击切换）">🛡 安全写入</button>
+          <div class="write-mode-pop" id="writeModePop" role="menu" hidden></div>
+        </div>
+        <button class="btn" id="btnSettings" title="设置：外观模式 / 主题色 / 界面字体 / 动效 / 预设模板">⚙ 设置</button>
+        <button class="btn" id="btnHistory" title="查询历史与收藏">🕘 历史</button>
+        <button class="btn" id="btnRefreshMeta" title="重新读取连接列表 / 当前连接库表信息 / 采样字段">↻ 刷新连接</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="side-sec">
+        <div class="side-h">连接 <span class="side-hint">多套配置 · 本机加密密码</span></div>
+        <div class="conn-row">
+          <select class="select slim" id="connSelect" aria-label="连接配置"></select>
+          <button class="btn slim conn-add-btn" id="btnConnNew" title="新建连接配置">＋ 新建</button>
+        </div>
+        <div class="conn-actions">
+          <button class="btn slim" id="btnConnEdit" title="编辑当前连接配置">编辑</button>
+          <button class="btn slim danger" id="btnConnDelete" title="删除当前连接配置">删除</button>
+          <button class="btn slim primary" id="btnConnLogin" title="登录当前连接并读取数据库/集合/字段">连接</button>
+        </div>
+        <div class="pick-row">
+          <span class="pick-label">数据库</span>
+          <select class="select slim" id="dbSelect" aria-label="数据库"></select>
+        </div>
+        <div class="pick-row">
+          <span class="pick-label">集合</span>
+          <select class="select slim" id="colSelect" aria-label="集合"></select>
+        </div>
+        <div class="tree" id="connTree">
+          <div class="tree-row root"><span class="tree-dot off"></span><span class="tree-name" id="ciName">未连接</span></div>
+          <div class="tree-row sub"><span class="tree-ico">▸</span><span class="tree-name" id="ciServer">未连接 — 点击「连接」登录并读取字段</span></div>
+          <div class="tree-row sub"><span class="tree-ico">▸</span><span class="tree-name" id="ciDocs">—</span></div>
+          <div class="tree-row sub"><span class="tree-ico">▸</span><span class="tree-name" id="ciIndexes">—</span></div>
+        </div>
+      </div>
+
+      <div class="side-sec" id="explainSide" hidden>
+        <div class="side-h">查询体检 <span class="side-hint">Explain · 当前查询</span></div>
+        <div class="health-zone" id="explainBox"></div>
+      </div>
+
+      <div class="side-sec">
+        <div class="side-h">字段字典 <span class="side-hint">登录采样 · 点击加条件</span></div>
+        <div class="field-list" id="fieldDict"></div>
+      </div>
+
+      <div class="side-sec" id="localServiceSec">
+        <div class="side-h">本地服务</div>
+        <div class="api-row">
+          <input class="input mono" id="apiBaseInput" value="" placeholder="同源留空 / http://127.0.0.1:8765">
+          <button class="btn slim" id="btnApiBase">应用</button>
+        </div>
+        <div class="api-state"><span class="api-dot" id="apiDot"></span><span id="apiText">/api 相对同源</span></div>
+      </div>
+    </aside>
+
+    <div class="pane-resizer" id="resizeLeft" role="separator" aria-orientation="vertical" aria-label="调整左栏宽度" title="左右拖动调整左栏宽度，双击恢复默认"></div>
+
+    <main class="main">
+      <section class="win-bar">
+        <div class="win-row">
+          <span class="win-label">⏱ 时间窗 <em>可选 · 任意跨度</em></span>
+          <select class="select slim win-field-select" id="winTimeField" title="选择日期字段作为时间窗过滤字段；留空表示不使用时间窗">
+            <option value="">（不使用时间窗）</option>
+          </select>
+          <div class="chips" id="winPresets">
+            <button class="chip" data-rel="30m">30 分钟</button>
+            <button class="chip active" data-rel="1h">1 小时</button>
+            <button class="chip" data-rel="6h">6 小时</button>
+            <button class="chip" data-rel="12h">12 小时</button>
+            <button class="chip" data-rel="24h">24 小时</button>
+            <button class="chip" data-rel="3d">3 天</button>
+            <button class="chip" data-rel="7d">7 天</button>
+            <button class="chip" data-rel="30d">30 天</button>
+          </div>
+          <span class="win-sep"></span>
+          <div class="win-abs">
+            <input class="input mono" id="winSince" type="datetime-local" step="1" title="自定义开始时间（本地北京时间 UTC+8）" aria-label="自定义开始时间">
+            <span class="win-tilde">~</span>
+            <input class="input mono" id="winUntil" type="datetime-local" step="1" title="自定义结束时间（本地北京时间 UTC+8）" aria-label="自定义结束时间">
+            <button class="btn slim" id="btnWinAbs" title="使用所选开始与结束时间作为时间窗">应用自定义</button>
+          </div>
+        </div>
+        <div class="win-preview" id="winPreview">—</div>
+      </section>
+
+      <div class="main-tabs-row">
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-tab="find">🔎 查找</button>
+          <button class="tab" data-tab="agg">🧩 聚合</button>
+          <button class="tab" data-tab="stats">📊 统计</button>
+        </div>
+        <div class="workspace-tabs-bar" aria-label="查询窗口">
+          <span class="workspace-bar-label" title="多窗口查询：每个窗口独立保留筛选条件与查询结果">查询窗口</span>
+          <div class="workspace-tabs" id="workspaceTabs" role="tablist" aria-label="查询窗口标签" title="窗口过多时可左右滚动（滚轮或拖动滚动条）"></div>
+          <button class="ws-tab-add" id="btnWorkspaceAdd" type="button" title="新建查询窗口（复制当前连接与集合，筛选条件和结果为全新）" aria-label="新建查询窗口">＋</button>
+        </div>
+      </div>
+
+      <section class="panel active" id="panel-find">
+        <div class="result-card" id="findResult">
+          <div class="result-empty">正在初始化查询界面…</div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-agg">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">聚合管道 <span class="hint">$match / $group / $sort / $lookup / $out …</span></div>
+            <div class="card-tools">
+              <label class="check"><input type="checkbox" id="aggUseFilter" checked> 复用右侧筛选条件</label>
+              <button class="btn slim" id="btnAggClear">清空</button>
+            </div>
+          </div>
+          <div class="agg-note">通用聚合管道：阶段不受白名单限制（含 $out / $merge / $lookup 等，写入阶段请谨慎）；时间窗按上方所选时间字段附加，任意跨度直接执行。阶段与配方模板按当前集合采样字段动态生成，缺少所需字段的配方会自动隐藏。</div>
+          <div class="agg-quick">
+            <span class="agg-quick-h">快捷阶段</span>
+            <button class="quick-btn" data-stage="match">$match</button>
+            <button class="quick-btn" data-stage="group">$group</button>
+            <button class="quick-btn" data-stage="sort">$sort</button>
+            <button class="quick-btn" data-stage="limit">$limit</button>
+            <button class="quick-btn" data-stage="project">$project</button>
+            <button class="quick-btn" data-stage="unwind">$unwind</button>
+            <button class="quick-btn" data-stage="skip">$skip</button>
+            <button class="quick-btn" data-stage="count">$count</button>
+            <span class="agg-quick-h">配方</span>
+            <button class="quick-btn recipe" data-recipe="hour">按小时统计</button>
+          </div>
+          <div id="aggStages"></div>
+          <div class="preview-warn" id="aggWarn" style="display:none"></div>
+          <pre class="code-preview" id="aggPreview">[]</pre>
+          <div class="run-row">
+            <button class="btn primary" id="btnAggRun">▶ 执行聚合</button>
+            <span class="run-status" id="runStatusAgg" hidden></span>
+            <button class="btn slim danger" id="btnCancelAgg" type="button" hidden>■ 取消查询</button>
+          </div>
+        </div>
+        <div class="result-card" id="aggResult">
+          <div class="result-empty">构造阶段后执行聚合</div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-stats">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">统计 <span class="hint">Count / Distinct / Top N — 任意时间窗直接查询</span></div>
+            <div class="card-tools">
+              <span class="run-status" id="runStatusStats" hidden></span>
+              <button class="btn slim danger" id="btnCancelStats" type="button" hidden>■ 取消查询</button>
+            </div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="stat-box-h">Count 计数</div>
+              <div class="stat-box-d">统计当前条件与时间窗内的文档总数</div>
+              <button class="btn primary" id="btnStatCount">▶ 统计 Count</button>
+            </div>
+            <div class="stat-box">
+              <div class="stat-box-h">Distinct 去重</div>
+              <div class="stat-box-d">列出当前集合某字段的全部去重取值（最多展示 5000 个）</div>
+              <div class="stat-row">
+                <select class="select" id="statDistinctField">
+                  <option value="">（请先登录并选择集合）</option>
+                </select>
+                <button class="btn" id="btnStatDistinct">▶ 去重</button>
+              </div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-box-h">Top N 排行</div>
+              <div class="stat-box-d">按字段分组取出现次数最多的前 N 项</div>
+              <div class="stat-row">
+                <select class="select" id="statTopField">
+                  <option value="">（请先登录并选择集合）</option>
+                </select>
+                <input class="input mono" id="statTopLimit" type="number" min="1" max="200" value="10" style="width:82px">
+                <button class="btn" id="btnStatTop">▶ Top N</button>
+              </div>
+            </div>
+          </div>
+          <div class="stats-scope" id="statsScope">—</div>
+        </div>
+        <div class="result-card" id="statsResult">
+          <div class="result-empty">选择统计方式后执行</div>
+        </div>
+      </section>
+    </main>
+
+    <div class="pane-resizer" id="resizeRight" role="separator" aria-orientation="vertical" aria-label="调整右栏宽度" title="左右拖动调整右栏宽度，双击恢复默认"></div>
+
+    <aside class="filter-panel" id="filterPanel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">筛选条件 <span class="hint">右侧固定 · 随时改条件再查</span></div>
+          <div class="card-tools">
+            <select class="select slim" id="presetSelect">
+              <option value="">预设模板…</option>
+            </select>
+            <button class="btn slim" id="btnClearBuilder">清空条件</button>
+          </div>
+        </div>
+        <div id="builderRoot"></div>
+        <div class="raw-mode-hint" id="rawModeHint" hidden>
+          <span>当前生效筛选为「原始 JSON 模式」，上方图形条件暂不生效。</span>
+          <button class="btn slim" id="btnLeaveRawFilter" type="button">切回图形构造</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Filter JSON 预览 <span class="hint">执行时附加所选时间字段时间窗</span></div>
+          <div class="filter-mode-actions">
+            <span class="filter-mode-badge" id="filterModeBadge">图形条件</span>
+            <button class="btn slim" id="btnFilterModeToggle" type="button" title="直接编辑原始 Filter JSON">✎ 编辑 JSON</button>
+          </div>
+        </div>
+        <div class="preview-warn" id="previewWarn" style="display:none"></div>
+        <pre class="code-preview" id="filterPreview">{}</pre>
+        <div class="preview-actions"><button class="btn slim" id="btnCopyFilter" type="button">📋 复制 Filter</button></div>
+        <div class="filter-json-editor" id="filterJsonEditor" hidden>
+          <div class="filter-json-hint">直接编辑 MongoDB Filter JSON 对象（如 <code>{"status": "ok"}</code>）；时间窗仍由服务端自动用 <code>$and</code> 合并。</div>
+          <textarea class="doc-json-input filter-json-input" id="filterJsonInput" spellcheck="false" autocomplete="off" placeholder="{ }"></textarea>
+          <div class="filter-json-error" id="filterJsonError" style="display:none"></div>
+          <div class="filter-json-actions">
+            <button class="btn slim" id="btnFilterFormat" type="button" title="格式化 JSON">≡ 格式化</button>
+            <button class="btn slim" id="btnFilterValidate" type="button" title="校验 JSON 是否为合法对象">✓ 校验</button>
+            <button class="btn slim" id="btnFilterFromBuilder" type="button" title="用当前图形条件覆盖编辑框内容（尚未应用）">↻ 从图形同步</button>
+            <span class="flex-spacer"></span>
+            <button class="btn slim" id="btnFilterCancel" type="button">取消</button>
+            <button class="btn slim primary" id="btnFilterApply" type="button" title="应用原始 Filter JSON 作为当前生效筛选">应用 JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div class="card-title">执行选项 <span class="hint">查找页 · 当前集合字段</span></div></div>
+        <div class="opt-row">
+          <div class="opt">
+            <label>排序字段</label>
+            <select class="select" id="optSort">
+              <option value="_id">_id</option>
+            </select>
+          </div>
+          <div class="opt">
+            <label>方向</label>
+            <select class="select" id="optDir">
+              <option value="asc" selected>升序（旧 → 新）</option>
+              <option value="desc">降序（新 → 旧）</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" id="optBodies" checked> <span id="optBodiesLabel">显示大字段内容（自动识别）</span></label>
+          <label class="check" title="首屏查询后异步请求 MongoDB Explain，不影响表格先展示"><input type="checkbox" id="optExplain" checked> 首屏自动 Explain 体检</label>
+          <div class="opt-note">每页条数（20 / 50 / 100 / 200）在查询结果上方工具栏切换；显示自动识别的大字段时每页最多 50 条</div>
+        </div>
+        <div class="query-risk" id="queryRisk" hidden></div>
+        <div class="run-row">
+          <button class="btn primary" id="btnRun">▶ 执行查询 <kbd>Ctrl+Enter</kbd></button>
+          <button class="btn" id="btnCount"># 计数 Count</button>
+          <span class="run-status" id="runStatusFind" hidden></span>
+          <button class="btn slim danger" id="btnCancelFind" type="button" hidden>■ 取消查询</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 文档详情抽屉 -->
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="detail-drawer" id="detailDrawer">
+  <div class="drawer-resize" id="drawerResize" title="左右拖动调整详情窗宽度（双击恢复默认）"></div>
+  <div class="drawer-head">
+    <div class="drawer-title">文档详情</div>
+    <div class="drawer-tools">
+      <button class="btn slim" id="btnDrawerEdit" title="编辑当前文档">✎ 编辑</button>
+      <button class="btn slim danger" id="btnDrawerDelete" title="删除当前文档">🗑 删除</button>
+      <button class="btn slim" id="btnDrawerCopy">📋 复制 JSON</button>
+      <button class="btn slim" id="btnDrawerClose">关闭 ✕</button>
+    </div>
+  </div>
+  <div class="drawer-bar">
+    <div class="drawer-search-wrap">
+      <span class="drawer-search-ico" aria-hidden="true">⌕</span>
+      <input class="input drawer-search" id="drawerSearch" placeholder="搜索字段名或内容…" autocomplete="off" spellcheck="false">
+      <span class="drawer-search-count" id="drawerSearchCount"></span>
+    </div>
+    <div class="drawer-bar-actions">
+      <button class="btn slim" id="btnDrawerFoldAll" type="button" title="折叠或展开全部字段">折叠全部</button>
+      <button class="btn slim active" id="btnDrawerWrap" type="button" aria-pressed="true" title="切换长文本自动换行">自动换行</button>
+      <span class="drawer-nav">
+        <button class="btn slim" id="btnDrawerPrev" type="button" title="上一条文档（↑）">◀</button>
+        <span class="drawer-pos" id="drawerPos">— / —</span>
+        <button class="btn slim" id="btnDrawerNext" type="button" title="下一条文档（↓）">▶</button>
+      </span>
+      <button class="btn slim" id="btnDrawerExport" type="button" title="导出当前文档为 JSON 文件">⤓ 导出</button>
+    </div>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- 连接配置弹窗 -->
+<div class="modal-mask" id="connModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="connModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="connModalTitle">连接配置</div>
+      <button class="icon-btn" id="btnConnModalClose" title="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="connFieldId">
+      <label class="modal-field">
+        <span>连接名称</span>
+        <input class="input" id="connFieldName" placeholder="例如：本地 MongoDB / 测试库 / 生产环境">
+      </label>
+      <label class="modal-field">
+        <span>MongoDB 地址（URI 或 host:port）</span>
+        <input class="input mono" id="connFieldUri" placeholder="mongodb://127.0.0.1:27017 或 127.0.0.1:27017">
+      </label>
+      <div class="modal-grid">
+        <label class="modal-field">
+          <span>用户名（可选）</span>
+          <input class="input mono" id="connFieldUser" placeholder="无认证可留空" autocomplete="off">
+        </label>
+        <label class="modal-field">
+          <span>密码（可选）</span>
+          <input class="input mono" id="connFieldPwd" type="password" placeholder="密码（可选）" autocomplete="new-password">
+        </label>
+      </div>
+      <div class="modal-grid">
+        <label class="modal-field">
+          <span>认证库 authSource（可选）</span>
+          <input class="input mono" id="connFieldAuthSource" placeholder="默认随 URI / admin">
+        </label>
+        <label class="modal-field">
+          <span>默认数据库（可选）</span>
+          <input class="input mono" id="connFieldDb" placeholder="例如 mydb">
+        </label>
+      </div>
+      <label class="modal-field">
+        <span>默认集合（可选）</span>
+        <input class="input mono" id="connFieldCol" placeholder="例如 users；也可登录后在下拉框选择任意集合">
+      </label>
+      <div class="modal-checks">
+        <label class="check"><input type="checkbox" id="connFieldRemember" checked> 本机加密记住密码（Windows DPAPI）</label>
+        <label class="check"><input type="checkbox" id="connFieldDirect" checked> 直连 directConnection</label>
+        <label class="check"><input type="checkbox" id="connFieldTls"> 启用 TLS</label>
+      </div>
+      <div class="modal-hint" id="connModalHint"></div>
+      <div class="modal-error" id="connModalError" style="display:none"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim" id="btnConnModalCancel">取消</button>
+      <span class="flex-spacer"></span>
+      <button class="btn slim" id="btnConnModalSaveOnly">仅保存</button>
+      <button class="btn primary slim" id="btnConnModalSaveLogin">保存并登录</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文档新增 / 编辑弹窗 -->
+<div class="modal-mask" id="docModal">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="docModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="docModalTitle">编辑文档</div>
+      <button class="icon-btn" id="btnDocModalClose" title="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-hint" id="docModalHint"></div>
+      <textarea class="doc-json-input" id="docJsonInput" spellcheck="false" placeholder='{ }'></textarea>
+      <div class="modal-error" id="docModalError" style="display:none"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim danger" id="btnDocDelete">🗑 删除文档</button>
+      <span class="flex-spacer"></span>
+      <button class="btn slim" id="btnDocCancel">取消</button>
+      <button class="btn primary slim" id="btnDocSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 写入安全确认弹窗 -->
+<div class="modal-mask" id="writeConfirmModal">
+  <div class="modal write-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="writeConfirmTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="writeConfirmTitle">确认写入</div>
+      <button class="icon-btn" id="btnWriteConfirmX" title="关闭" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="write-confirm-target" id="writeConfirmTarget"></div>
+      <div class="write-confirm-detail" id="writeConfirmDetail"></div>
+      <label class="check write-confirm-check"><input type="checkbox" id="writeConfirmCheck"> <span>我已确认目标连接、数据库与集合无误，并了解该操作会修改真实数据</span></label>
+      <div class="write-confirm-type" id="writeConfirmTypeRow" hidden>
+        <div class="write-confirm-type-h">危险操作二次确认：请输入集合名 <code id="writeConfirmTypeName"></code></div>
+        <input class="input mono" id="writeConfirmTypeInput" autocomplete="off" spellcheck="false" placeholder="输入集合名以启用确认按钮">
+      </div>
+      <div class="modal-error" id="writeConfirmError" style="display:none"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim" id="btnWriteConfirmCancel" type="button">取消</button>
+      <span class="flex-spacer"></span>
+      <button class="btn danger" id="btnWriteConfirmOk" type="button" disabled>确认写入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div class="modal-mask" id="settingsModal">
+  <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="settingsModalTitle">⚙ 设置</div>
+      <button class="icon-btn" id="btnSettingsClose" title="关闭">✕</button>
+    </div>
+    <div class="modal-body settings-body">
+      <section class="settings-sec">
+        <div class="settings-h">外观模式 <span class="hint" id="settingsModeNow"></span></div>
+        <div class="mode-btns" id="settingsModeBtns">
+          <button class="mode-btn" type="button" data-theme-mode="dark">🌙 黑夜</button>
+          <button class="mode-btn" type="button" data-theme-mode="light">☀️ 白天</button>
+        </div>
+        <div class="settings-h">主题色 <span class="hint">应用到按钮、选中态、聚焦与高亮；可选预设色或自定义任意颜色</span></div>
+        <div class="accent-swatches" id="accentSwatches"></div>
+        <div class="accent-custom">
+          <label class="accent-pick-label" title="自定义主题色">
+            <input type="color" id="accentPicker" value="#4c9aff" aria-label="自定义主题色">
+            <span>自定义</span>
+          </label>
+          <input class="input mono accent-hex" id="accentHex" maxlength="7" placeholder="#4c9aff" aria-label="主题色十六进制值">
+          <button class="btn slim" id="btnAccentApply" type="button">应用颜色</button>
+          <button class="btn slim" id="btnAccentReset" type="button">恢复默认</button>
+          <span class="settings-now" id="accentNow"></span>
+        </div>
+        <div class="settings-h">界面字体 <span class="hint">可选择预设字体，也可输入自定义字体名称或 CSS font-family</span></div>
+        <div class="font-row">
+          <select class="select" id="fontSelect" aria-label="界面字体"></select>
+        </div>
+        <div class="font-custom" id="fontCustomRow" hidden>
+          <input class="input" id="fontCustomInput" maxlength="180" placeholder='例如 "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif' aria-label="自定义字体">
+          <button class="btn slim" id="btnFontCustomApply" type="button">应用字体</button>
+        </div>
+      </section>
+
+      <section class="settings-sec">
+        <div class="settings-h">动效与反馈 <span class="hint">点击执行查询时的反馈特效；模式选「无特效」可完全关闭</span></div>
+        <div class="fx-grid">
+          <label class="modal-field">
+            <span>特效模式</span>
+            <select class="select" id="fxMode">
+              <option value="off">无特效</option>
+              <option value="light">轻量</option>
+              <option value="standard">标准</option>
+              <option value="vivid">炫彩</option>
+            </select>
+          </label>
+          <label class="modal-field">
+            <span>特效样式</span>
+            <select class="select" id="fxStyle">
+              <option value="auto">自动（按结果切换）</option>
+              <option value="confetti">彩带</option>
+              <option value="burst">爆炸粒子</option>
+              <option value="ripple">水波纹</option>
+              <option value="sparkle">星光</option>
+              <option value="data">数据字符</option>
+            </select>
+          </label>
+          <label class="modal-field">
+            <span>强度 <span id="fxIntensityNow">60%</span></span>
+            <input type="range" id="fxIntensity" min="0" max="100" step="5" value="60">
+          </label>
+          <label class="check fx-reduced"><input type="checkbox" id="fxFollowReduced" checked> 跟随系统“减少动态效果”</label>
+        </div>
+        <div class="fx-actions">
+          <button class="btn slim" id="btnFxPreview" type="button">✨ 预览特效</button>
+          <span class="settings-now" id="fxNow"></span>
+        </div>
+      </section>
+
+      <section class="settings-sec">
+        <div class="settings-h">预设模板 <span class="hint">绑定字段；切换连接/集合后，只要当前采样字段包含该字段，模板就会出现主页预设下拉中</span></div>
+        <div class="preset-toolbar">
+          <button class="btn slim primary" id="btnPresetAdd" type="button">＋ 新增预设</button>
+          <button class="btn slim" id="btnPresetReset" type="button">恢复默认预设</button>
+        </div>
+        <div class="preset-list" id="presetList"></div>
+        <div class="preset-editor" id="presetEditor">
+          <div class="preset-editor-title" id="presetEditorTitle">新增预设模板</div>
+          <input type="hidden" id="presetEditId">
+          <div class="preset-form">
+            <label class="modal-field"><span>模板名称（可选）</span><input class="input" id="presetName" placeholder="留空自动生成"></label>
+            <label class="modal-field"><span>绑定字段 *</span><input class="input mono" id="presetField" list="presetFieldList" placeholder="例如 status"></label>
+            <label class="modal-field"><span>运算符</span><select class="select" id="presetOp"></select></label>
+            <label class="modal-field"><span>筛选值</span><input class="input mono" id="presetValue" placeholder="例如关键字或数值"></label>
+            <label class="modal-field"><span>值类型</span><select class="select" id="presetValueType"></select></label>
+            <div class="preset-form-btns">
+              <button class="btn slim primary" id="btnPresetSave" type="button">保存预设</button>
+              <button class="btn slim" id="btnPresetCancelEdit" type="button" hidden>取消编辑</button>
+            </div>
+          </div>
+          <datalist id="presetFieldList"></datalist>
+          <div class="modal-hint" id="presetFieldHint"></div>
+        </div>
+      </section>
+    </div>
+    <div class="modal-foot">
+      <span class="modal-hint">主题、主题色、字体、动效与预设模板保存在本机浏览器，刷新后保留。</span>
+      <span class="flex-spacer"></span>
+      <button class="btn primary slim" id="btnSettingsDone" type="button">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 查询历史与收藏弹窗 -->
+<div class="modal-mask" id="historyModal">
+  <div class="modal history-modal" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="historyModalTitle">🕘 查询历史与收藏</div>
+      <button class="icon-btn" id="btnHistoryClose" title="关闭">✕</button>
+    </div>
+    <div class="modal-body history-body">
+      <div class="history-toolbar">
+        <div class="seg" id="historyTabs">
+          <button class="seg-btn active" type="button" data-history-tab="all">全部</button>
+          <button class="seg-btn" type="button" data-history-tab="fav">收藏</button>
+          <button class="seg-btn" type="button" data-history-tab="saved">已保存</button>
+        </div>
+        <input class="input slim mono" id="historySearch" placeholder="搜索集合名 / 字段名 / 条件…">
+        <span class="flex-spacer"></span>
+        <button class="btn slim danger" id="btnHistoryClear" type="button">清空非收藏</button>
+      </div>
+      <div class="history-list" id="historyList"></div>
+      <div class="saved-queries-panel" id="savedQueriesPanel" hidden></div>
+      <input type="file" id="savedImportFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="modal-foot">
+      <span class="modal-hint">只保存查询条件与摘要，不保存结果文档；点击「恢复」只载入条件，「恢复并执行」会立即重新查询当前窗口。</span>
+      <span class="flex-spacer"></span>
+      <button class="btn primary slim" id="btnHistoryDone" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 保存 / 重命名查询弹窗 -->
+<div class="modal-mask" id="saveQueryModal">
+  <div class="modal save-query-modal" role="dialog" aria-modal="true" aria-labelledby="saveQueryTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="saveQueryTitle">保存查询</div>
+      <button class="icon-btn" id="btnSaveQueryX" title="关闭" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="modal-field"><span id="saveQueryLabel">查询名称 *</span><input class="input" id="saveQueryName" maxlength="120" autocomplete="off" placeholder="例如：最近一小时的数据"></label>
+      <div class="modal-hint" id="saveQuerySummary"></div>
+      <div class="modal-error" id="saveQueryError" style="display:none"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim" id="btnSaveQueryCancel" type="button">取消</button>
+      <span class="flex-spacer"></span>
+      <button class="btn slim primary" id="btnSaveQueryOk" type="button">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 结果导出弹窗 -->
+<div class="modal-mask" id="exportModal">
+  <div class="modal export-modal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="exportModalTitle">⤓ 导出查询结果</div>
+      <button class="icon-btn" id="btnExportX" title="关闭" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="export-target" id="exportTarget"></div>
+      <div class="opt export-opt">
+        <label>导出格式</label>
+        <div class="seg" id="exportFormatSeg">
+          <button class="seg-btn active" type="button" data-export-format="csv">CSV</button>
+          <button class="seg-btn" type="button" data-export-format="json">JSON</button>
+          <button class="seg-btn" type="button" data-export-format="ndjson">NDJSON</button>
+        </div>
+      </div>
+      <div class="opt export-opt" id="exportScopeRow">
+        <label>导出范围</label>
+        <div class="seg" id="exportScopeSeg">
+          <button class="seg-btn active" type="button" data-export-scope="page">当前页</button>
+          <button class="seg-btn" type="button" data-export-scope="all">当前筛选全部（最多 2000 行 · 分批读取）</button>
+        </div>
+      </div>
+      <div class="modal-hint" id="exportHint"></div>
+      <div class="export-progress" id="exportProgress" hidden>
+        <div class="export-progress-bar"><div id="exportProgressFill"></div></div>
+        <div class="export-progress-text" id="exportProgressText"></div>
+      </div>
+      <div class="modal-error" id="exportError" style="display:none"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim" id="btnExportCancel" type="button">取消</button>
+      <span class="flex-spacer"></span>
+      <button class="btn slim primary" id="btnExportGo" type="button">导出</button>
+    </div>
+  </div>
+</div>
+
+<!-- 结果单元格右键菜单 -->
+<div class="ctx-menu" id="cellCtxMenu" hidden></div>
+<!-- 查询窗口标签右键菜单 -->
+<div class="ctx-menu ws-ctx-menu" id="wsCtxMenu" hidden></div>
+
+<!-- 列管理浮层 -->
+<div class="col-manager" id="colManager" hidden></div>
+
+<!-- 查询反馈特效画布 -->
+<canvas id="fxCanvas" aria-hidden="true"></canvas>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="assets/js/main.js"></script>
+</body>
+</html>

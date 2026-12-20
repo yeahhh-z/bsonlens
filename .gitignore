@@ -1,0 +1,26 @@
+# Local personal connection config (never commit)
+connections.json
+connections.json.tmp
+connections.*.local.json
+
+# Local runtime / logs
+*.log
+.env
+.env.*
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Build / packaging outputs
+build/
+dist/
+release/
+*.spec
+*.zip
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
