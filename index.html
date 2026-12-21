@@ -450,6 +450,42 @@
   </div>
 </div>
 
+<!-- 服务端回显弹窗（不占用查询结果区高度） -->
+<div class="modal-mask" id="echoModal">
+  <div class="modal echo-modal" role="dialog" aria-modal="true" aria-labelledby="echoModalTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="echoModalTitle">服务端回显</div>
+      <button class="icon-btn" id="btnEchoClose" type="button" title="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="echo-dialog-body" id="echoModalBody"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="modal-hint">核对窗口、实际 Filter 与备注时再查看，不占用查询结果区高度。</span>
+      <span class="flex-spacer"></span>
+      <button class="btn primary slim" id="btnEchoDone" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 自定义确认框（替代浏览器原生 confirm） -->
+<div class="modal-mask confirm-mask" id="confirmModal">
+  <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="modal-head">
+      <div class="modal-title" id="confirmTitle">请确认</div>
+      <button class="icon-btn" id="btnConfirmClose" type="button" title="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="confirm-message" id="confirmMessage"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn slim" id="btnConfirmCancel" type="button">取消</button>
+      <span class="flex-spacer"></span>
+      <button class="btn slim danger" id="btnConfirmOk" type="button">确定</button>
+    </div>
+  </div>
+</div>
+
 <!-- 设置弹窗 -->
 <div class="modal-mask" id="settingsModal">
   <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
@@ -547,6 +583,19 @@
         </div>
       </section>
 
+      <section class="settings-sec" id="settingsHistorySec">
+        <div class="settings-h">查询历史与收藏 <span class="hint">默认仅保留最近 100 条记录，避免本机存储无限增长</span></div>
+        <div class="history-limit-row">
+          <label class="modal-field history-limit-field">
+            <span>最多保留条数（1–2000）</span>
+            <input class="input mono" type="number" id="historyLimitInput" min="1" max="2000" step="1" value="100">
+          </label>
+          <button class="btn slim primary" id="btnHistoryLimitSave" type="button">应用上限</button>
+          <span class="settings-now" id="historyLimitNow">当前上限 100 条</span>
+        </div>
+        <div class="modal-hint">保存后立即清理超出上限的旧记录；仅保留最近的记录（含收藏），可按需调大或调小上限。</div>
+      </section>
+
       <section class="settings-sec" id="settingsUpdateSec">
         <div class="settings-h">关于与更新 <span class="hint">从 GitHub Releases 检查更新</span></div>
         <div class="update-head">
@@ -574,7 +623,7 @@
       </section>
     </div>
     <div class="modal-foot">
-      <span class="modal-hint">主题、主题色、字体、动效与预设模板保存在本机浏览器，刷新后保留；连接配置与更新缓存保存在本机用户目录。</span>
+      <span class="modal-hint">主题、主题色、字体、动效、预设模板与查询历史上限保存在本机浏览器，刷新后保留；连接配置与更新缓存保存在本机用户目录。</span>
       <span class="flex-spacer"></span>
       <button class="btn primary slim" id="btnSettingsDone" type="button">完成</button>
     </div>
@@ -597,6 +646,7 @@
         </div>
         <input class="input slim mono" id="historySearch" placeholder="搜索集合名 / 字段名 / 条件…">
         <span class="flex-spacer"></span>
+        <span class="history-limit-badge" id="historyLimitBadge" title="可在 设置 → 查询历史与收藏 中调整上限">上限 100 条</span>
         <button class="btn slim danger" id="btnHistoryClear" type="button">清空非收藏</button>
       </div>
       <div class="history-list" id="historyList"></div>

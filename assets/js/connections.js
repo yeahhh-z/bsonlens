@@ -9,6 +9,7 @@ import {
 } from './api.js';
 import { renderFieldDict } from './sidebar.js';
 import { setTimeFields } from './timewindow.js';
+import { askConfirm } from './confirm.js';
 
 const LS_ACTIVE = 'mqs_active_conn';
 const LS_SELECTIONS = 'mqs_conn_selection';
@@ -557,7 +558,13 @@ async function saveFromModal(andLogin) {
 async function handleDeleteProfile() {
   const profile = getActiveProfile();
   if (!profile) return;
-  const ok = window.confirm(`确定删除连接配置「${profile.name}」？\n仅删除本机保存的连接配置与加密密码，不会删除 MongoDB 数据。`);
+  const ok = await askConfirm({
+    title: '删除连接配置',
+    message: `确定删除连接配置「${profile.name}」？\n仅删除本机保存的连接配置与加密密码，不会删除 MongoDB 数据。`,
+    confirmText: '删除配置',
+    cancelText: '取消',
+    danger: true,
+  });
   if (!ok) return;
   const res = await deleteConnection(profile.id);
   if (!res || !res.ok) {

@@ -31,6 +31,7 @@ import { initPanes } from './panes.js';
 import { initFilterJson } from './filterjson.js';
 import { initSavedQueries } from './savedqueries.js';
 import { initWriteSafety } from './writesafety.js';
+import { initConfirmDialog } from './confirm.js';
 import { refreshRiskUi } from './health.js';
 
 // ---------------- 统一预览刷新 ----------------
@@ -202,6 +203,7 @@ function init() {
   try {
     if (window.pywebview) document.documentElement.setAttribute('data-desktop', '1');
   } catch (e) { /* ignore */ }
+  initConfirmDialog();
   initEffects();
   initRunControl();
   initPanes();

@@ -40,6 +40,7 @@ export function newCond(field = '', custom = false) {
     value: '',
     valueType: 'auto',
     custom: isCustom,
+    enabled: true,
   };
 }
 
@@ -176,8 +177,13 @@ function condHtml(c) {
         : (op === 'in' || op === 'nin' ? '值1, 值2, ...' : '值');
     valHtml = `<input class="input slim mono f-val" value="${esc(c.value == null ? '' : c.value)}" placeholder="${esc(ph)}">`;
   }
-  return `<div class="cond-row" data-cond="${c.id}">
+  const enabled = c.enabled !== false;
+  return `<div class="cond-row ${enabled ? '' : 'is-disabled'}" data-cond="${c.id}">
     ${fieldSel}${opSel}${mid}${valHtml}
+    <button class="cond-toggle ${enabled ? 'on' : 'off'}" type="button" data-act="toggle-cond" data-id="${c.id}"
+      aria-pressed="${enabled ? 'true' : 'false'}"
+      title="${enabled ? '已选中参与本次查询，点击取消选择' : '未选中，本次查询不包含该条件，点击重新选择'}"
+      aria-label="${enabled ? '取消选择该条件' : '选择该条件参与查询'}"><span class="cond-toggle-box" aria-hidden="true"></span></button>
     <button class="icon-btn" data-act="del-cond" data-id="${c.id}" title="删除条件">✕</button>
   </div>`;
 }
@@ -264,6 +270,13 @@ function onClick(e) {
     const g = newGroup('and', [newCond('')]);
     group.items.push(g);
     renderBuilder();
+  } else if (act === 'toggle-cond') {
+    const cond = findCond(id);
+    if (!cond) return;
+    leaveRawFilter();
+    cond.enabled = cond.enabled === false;
+    renderBuilder();
+    toast(cond.enabled ? '已选择该条件，参与本次查询' : '已取消选择，本次查询不包含该条件');
   } else if (act === 'del-cond') {
     if (removeCond(id)) { leaveRawFilter(); renderBuilder(); }
   } else if (act === 'del-group') {
@@ -366,6 +379,8 @@ function escapeRegex(text) {
 }
 
 function condToFilter(c, ctx) {
+  // 未选中的条件不参与本次查询, 也不产生空值/语法提示
+  if (c.enabled === false) return null;
   const field = (c.field || '').trim();
   if (!field) {
     if (c.custom && !(c.value == null ? '' : String(c.value)).trim()) ctx.problems.push('存在未填写字段名的条件，已忽略');
@@ -412,6 +427,7 @@ function condToFilter(c, ctx) {
 
 function groupToFilter(g, ctx) {
   if (!g) return null;
+  if (g.enabled === false) return null;
   const items = g.items || [];
   const list = [];
   for (const it of items) {

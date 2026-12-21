@@ -3,6 +3,7 @@
 
 import { $, esc, toast, bus } from './utils.js';
 import { state } from './store.js';
+import { askConfirm } from './confirm.js';
 
 const LS_KEY = 'mqs_write_safety_v1';
 const DEFAULT_MODE = 'safe';
@@ -187,7 +188,13 @@ export function requestWriteConfirm(opts) {
   }
   if (mode === 'free') {
     if (op === 'delete') {
-      return Promise.resolve(window.confirm(`确定删除 ${summary} 中的文档？此操作不可撤销。\n${detailLines.join('\n')}`));
+      return askConfirm({
+        title: '确认删除文档',
+        message: `确定删除 ${summary} 中的文档？此操作不可撤销。\n${detailLines.join('\n')}`,
+        confirmText: '确认删除',
+        cancelText: '取消',
+        danger: true,
+      });
     }
     return Promise.resolve(true);
   }

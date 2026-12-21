@@ -6,6 +6,7 @@ import { state } from './store.js';
 import { buildExtraFilter } from './builder.js';
 import { restoreEntry } from './history.js';
 import { downloadText, safeFileName, stampNow } from './exporter.js';
+import { askConfirm } from './confirm.js';
 
 const LS_KEY = 'mqs_saved_queries_v1';
 const MAX_SAVED = 200;
@@ -501,7 +502,14 @@ export function initSavedQueries() {
       } else if (act === 'export') {
         await exportOne(entry);
       } else if (act === 'delete') {
-        if (!window.confirm(`确定删除已保存的查询「${entry.name}」？`)) return;
+        const ok = await askConfirm({
+          title: '删除已保存的查询',
+          message: `确定删除已保存的查询「${entry.name}」？`,
+          confirmText: '删除',
+          cancelText: '取消',
+          danger: true,
+        });
+        if (!ok) return;
         const list = loadSavedQueries().filter((x) => x.id !== id);
         saveSavedQueries(list);
         emitChange();

@@ -15,6 +15,11 @@ import {
 } from './presets.js';
 import { getFxSettings, saveFxSettings, fxPreview } from './effects.js';
 import { initUpdater, openUpdaterPanel } from './updater.js';
+import {
+  getHistoryLimit, setHistoryLimit, syncHistoryLimitUi,
+  MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
+} from './history.js';
+import { askConfirm } from './confirm.js';
 
 let bound = false;
 const FX_MODE_LABEL = { off: '无特效', light: '轻量', standard: '标准', vivid: '炫彩' };
@@ -250,6 +255,23 @@ function savePresetForm() {
   toast(id ? '预设模板已更新' : '预设模板已新增');
 }
 
+function applyHistoryLimitFromUI() {
+  const input = $('#historyLimitInput');
+  if (!input) return;
+  const raw = String(input.value == null ? '' : input.value).trim();
+  if (raw === '' || !Number.isFinite(Number(raw))) {
+    toast(`请输入 ${MIN_HISTORY_LIMIT}–${MAX_HISTORY_LIMIT} 之间的整数`);
+    input.value = String(getHistoryLimit());
+    return;
+  }
+  const res = setHistoryLimit(raw);
+  input.value = String(res.limit);
+  syncHistoryLimitUi();
+  toast(res.removed > 0
+    ? `已设置上限为 ${res.limit} 条，清理了 ${res.removed} 条旧记录`
+    : `已设置查询历史上限为 ${res.limit} 条`);
+}
+
 function openSettings() {
   const modal = $('#settingsModal');
   if (!modal) return;
@@ -259,6 +281,9 @@ function openSettings() {
   updatePresetFieldHint();
   renderPresetList();
   resetPresetForm();
+  syncHistoryLimitUi();
+  const limitInput = $('#historyLimitInput');
+  if (limitInput) limitInput.value = String(getHistoryLimit());
   modal.classList.add('open');
   openUpdaterPanel();
 }
@@ -444,10 +469,23 @@ export function initSettings() {
     });
   }
 
+  // 查询历史与收藏保存数量
+  const btnHistoryLimitSave = $('#btnHistoryLimitSave');
+  if (btnHistoryLimitSave) btnHistoryLimitSave.addEventListener('click', applyHistoryLimitFromUI);
+  const historyLimitInput = $('#historyLimitInput');
+  if (historyLimitInput) {
+    historyLimitInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyHistoryLimitFromUI();
+      }
+    });
+  }
+
   // 预设模板
   const presetList = $('#presetList');
   if (presetList) {
-    presetList.addEventListener('click', (e) => {
+    presetList.addEventListener('click', async (e) => {
       const btnEl = e.target.closest('[data-act]');
       if (!btnEl) return;
       const id = btnEl.dataset.id;
@@ -457,7 +495,14 @@ export function initSettings() {
       if (btnEl.dataset.act === 'preset-edit') {
         fillPresetForm(p);
       } else if (btnEl.dataset.act === 'preset-del') {
-        if (!window.confirm(`确定删除预设模板「${presetLabel(p)}」？`)) return;
+        const ok = await askConfirm({
+          title: '删除预设模板',
+          message: `确定删除预设模板「${presetLabel(p)}」？`,
+          confirmText: '删除',
+          cancelText: '取消',
+          danger: true,
+        });
+        if (!ok) return;
         const next = savePresets(list.filter((x) => x.id !== id));
         if (($('#presetEditId').value || '') === id) resetPresetForm();
         renderPresetList();
@@ -498,8 +543,15 @@ export function initSettings() {
   const btnPresetReset = $('#btnPresetReset');
   if (btnPresetReset) {
     if (!DEFAULT_PRESETS.length) btnPresetReset.hidden = true;
-    btnPresetReset.addEventListener('click', () => {
-      if (!window.confirm('恢复默认预设模板？你自定义的预设将被默认列表替换。')) return;
+    btnPresetReset.addEventListener('click', async () => {
+      const ok = await askConfirm({
+        title: '恢复默认预设模板',
+        message: '恢复默认预设模板？\n你自定义的预设将被默认列表替换。',
+        confirmText: '恢复默认',
+        cancelText: '取消',
+        danger: true,
+      });
+      if (!ok) return;
       resetPresets();
       resetPresetForm();
       renderPresetList();

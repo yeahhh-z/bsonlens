@@ -2,6 +2,7 @@
 
 import { $, toast } from './utils.js';
 import { getJson, postJson } from './api.js';
+import { askConfirm } from './confirm.js';
 
 const AUTO_CHECK_KEY = 'mqs_update_auto_check';
 const ACTIVE_STATES = ['downloading', 'verifying', 'installing'];
@@ -314,9 +315,13 @@ async function installNow(version) {
   const uacTip = inst && inst.mode === 'installed-all'
     ? '当前为所有用户安装，Windows 可能弹出管理员权限（UAC）确认，请选择“是”。\n\n'
     : '';
-  const ok = window.confirm(
-    `即将退出 BsonLens 并安装 v${version}。\n\n${uacTip}安装完成后应用会自动重新启动，连接配置与本地设置会保留。\n\n是否继续？`
-  );
+  const ok = await askConfirm({
+    title: `安装更新 v${version}`,
+    message: `即将退出 BsonLens 并安装 v${version}。\n\n${uacTip}安装完成后应用会自动重新启动，连接配置与本地设置会保留。\n\n是否继续？`,
+    confirmText: '立即安装并重启',
+    cancelText: '取消',
+    danger: false,
+  });
   if (!ok) return;
   actionBusy = true;
   render();

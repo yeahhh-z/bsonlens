@@ -177,7 +177,7 @@ function clampDrawerWidth(w) {
 loadColPrefs();
 
 // ---------------- 通用 HTML 片段 ----------------
-export function echoHtml(echo) {
+function echoLinesHtml(echo) {
   if (!echo) return '';
   const lines = [];
   if (echo.window) {
@@ -194,8 +194,48 @@ export function echoHtml(echo) {
   (echo.notes || []).forEach((n) => {
     lines.push(`<div class="echo-line"><span class="echo-k">[NOTE]</span><span class="echo-v note">${esc(n)}</span></div>`);
   });
-  if (!lines.length) return '';
-  return `<details class="echo-box"><summary>服务端回显（[WINDOW] / [FILTER] / [NOTE]）</summary><div class="echo-body">${lines.join('')}</div></details>`;
+  return lines.join('');
+}
+
+function echoTriggerHtml(echo, zone) {
+  if (!echoLinesHtml(echo)) return '';
+  return `<button class="echo-link" type="button" data-act="show-echo" data-zone="${esc(zone)}" title="查看服务端回显（[WINDOW] / [FILTER] / [NOTE]），不占用结果区高度">ⓘ 回显</button>`;
+}
+
+function ensureEchoModalBindings() {
+  if (echoModalBound) return;
+  echoModalBound = true;
+  const modal = $('#echoModal');
+  if (!modal) return;
+  const close = () => modal.classList.remove('open');
+  ['#btnEchoClose', '#btnEchoDone'].forEach((sel) => {
+    const el = $(sel);
+    if (el) el.addEventListener('click', close);
+  });
+  modal.addEventListener('mousedown', (e) => {
+    if (e.target === modal) close();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('open')) {
+      e.stopPropagation();
+      close();
+    }
+  });
+}
+
+function openEchoModal(zone) {
+  const echo = zoneEcho[zone] || null;
+  const html = echoLinesHtml(echo);
+  if (!html) {
+    toast('当前结果没有服务端回显信息');
+    return;
+  }
+  ensureEchoModalBindings();
+  const modal = $('#echoModal');
+  const body = $('#echoModalBody');
+  if (!modal || !body) return;
+  body.innerHTML = html;
+  modal.classList.add('open');
 }
 
 export function chunkInfoHtml(res) {
@@ -401,6 +441,8 @@ function docsTableHtml(rows, zone) {
 let cellCtxState = null;
 let colMgrZone = null;
 let globalResultBound = false;
+const zoneEcho = { find: null, agg: null, stats: null };
+let echoModalBound = false;
 let measureCanvas = null;
 
 function copyValueForCell(v) {
@@ -805,7 +847,7 @@ function renderDocsResult(res, zone) {
   const chunkTxt = res.split ? ` · 分片 ${res.chunks ? res.chunks.length : 1}/${res.chunk_total || 1} · 用时 ${fmtMs(res.elapsed_ms)}` : ` · 用时 ${fmtMs(res.elapsed_ms)}`;
   const earlyTxt = res.early_stop ? ' · 命中上限提前结束' : '';
   const doneLabel = res.op === 'pipeline' ? '聚合完成' : (res.op === 'count' ? '查询完成' : (res.op === 'top' ? 'Top 查询完成' : '查询完成'));
-  const status = `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">${doneLabel}</span><span>返回 ${rows.length} 行${esc(chunkTxt)}${esc(earlyTxt)}</span></div>`;
+  const status = `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">${doneLabel}</span><span>返回 ${rows.length} 行${esc(chunkTxt)}${esc(earlyTxt)}</span>${echoTriggerHtml(res.echo, zone)}</div>`;
   const pager = (zone === 'find' && state.findPage && (rows.length > 0 || state.findPage.skip > 0))
     ? pagerHtml(zone, rows.length)
     : '';
@@ -828,7 +870,7 @@ function renderDocsResult(res, zone) {
     : (view === 'json'
       ? `<pre class="json-pre">${esc(JSON.stringify(rows, null, 2))}</pre>`
       : docsTableHtml(rows, zone));
-  return status + tools + inner + echoHtml(res.echo) + chunkInfoHtml(res);
+  return status + tools + inner + chunkInfoHtml(res);
 }
 
 // ---------------- 结果导出弹窗 ----------------
@@ -1197,14 +1239,14 @@ function statsToolsHtml(hasData) {
   </div>`;
 }
 
-function renderCountResult(res) {
+function renderCountResult(res, zone) {
   const chunkTxt = res.split ? ` · 分片 ${res.chunks ? res.chunks.length : 1}/${res.chunk_total || 1}` : '';
-  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">计数完成</span><span>${esc(chunkTxt.replace(' · ', '') || '单片查询')} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span></div>
+  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">计数完成</span><span>${esc(chunkTxt.replace(' · ', '') || '单片查询')} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span>${echoTriggerHtml(res.echo, zone)}</div>
     <div class="count-big"><span class="count-num">${esc(String(res.count == null ? 0 : res.count))}</span><span class="count-label">条文档满足当前条件（时间窗内）</span></div>
-    ${statsToolsHtml(true)}${echoHtml(res.echo)}${chunkInfoHtml(res)}`;
+    ${statsToolsHtml(true)}${chunkInfoHtml(res)}`;
 }
 
-function renderDistinctResult(res) {
+function renderDistinctResult(res, zone) {
   const vals = Array.isArray(res.data) ? res.data : [];
   const list = vals.length
     ? `<div class="tag-list">${vals.map((v) => {
@@ -1213,14 +1255,14 @@ function renderDistinctResult(res) {
     }).join('')}</div>`
     : '<div class="result-empty">该字段在此时间窗内没有取值</div>';
   const chunkTxt = res.split ? ` · 分片 ${res.chunks ? res.chunks.length : 1}/${res.chunk_total || 1}` : '';
-  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">去重完成</span><span>${vals.length} 个取值${esc(chunkTxt)} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span></div>
-    ${statsToolsHtml(vals.length > 0)}${list}${echoHtml(res.echo)}${chunkInfoHtml(res)}`;
+  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">去重完成</span><span>${vals.length} 个取值${esc(chunkTxt)} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span>${echoTriggerHtml(res.echo, zone)}</div>
+    ${statsToolsHtml(vals.length > 0)}${list}${chunkInfoHtml(res)}`;
 }
 
-function renderTopResult(res) {
+function renderTopResult(res, zone) {
   const rows = Array.isArray(res.data) ? res.data : [];
   if (!rows.length) {
-    return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">Top N 完成</span><span>0 行 · 用时 ${esc(fmtMs(res.elapsed_ms))}</span></div><div class="result-empty">没有分组结果</div>${echoHtml(res.echo)}${chunkInfoHtml(res)}`;
+    return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">Top N 完成</span><span>0 行 · 用时 ${esc(fmtMs(res.elapsed_ms))}</span>${echoTriggerHtml(res.echo, zone)}</div><div class="result-empty">没有分组结果</div>${chunkInfoHtml(res)}`;
   }
   const max = Math.max(1, ...rows.map((r) => Number(r.n) || 0));
   const bars = rows.map((r) => {
@@ -1236,9 +1278,9 @@ function renderTopResult(res) {
     </div>`;
   }).join('');
   const chunkTxt = res.split ? ` · 分片 ${res.chunks ? res.chunks.length : 1}/${res.chunk_total || 1}` : '';
-  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">Top ${rows.length} 完成</span><span>${esc(chunkTxt.replace(' · ', '') || '单片查询')} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span></div>
+  return `<div class="result-status ok"><span class="dot"></span><span class="rs-strong">Top ${rows.length} 完成</span><span>${esc(chunkTxt.replace(' · ', '') || '单片查询')} · 用时 ${esc(fmtMs(res.elapsed_ms))}</span>${echoTriggerHtml(res.echo, zone)}</div>
     ${statsToolsHtml(true)}<div class="top-bars">${bars}</div>
-    ${echoHtml(res.echo)}${chunkInfoHtml(res)}`;
+    ${chunkInfoHtml(res)}`;
 }
 
 // ---------------- 区域渲染入口 ----------------
@@ -1246,6 +1288,7 @@ export function renderZone(zone) {
   const box = document.getElementById(ZONE_EL[zone]);
   if (!box) return;
   const st = state.resultState[zone];
+  zoneEcho[zone] = (st && !st.loading && !st.error && st.res && echoLinesHtml(st.res.echo)) ? st.res.echo : null;
   if (!st) {
     state.zoneDocs[zone] = [];
     state.zoneIds[zone] = [];
@@ -1277,14 +1320,14 @@ export function renderZone(zone) {
     state.zoneIds[zone] = [];
     if (st.kind === 'count') {
       state.zoneDocs[zone] = [{ count: Number(st.res && st.res.count) || 0 }];
-      box.innerHTML = renderCountResult(st.res);
+      box.innerHTML = renderCountResult(st.res, zone);
     } else if (st.kind === 'distinct') {
       const vals = Array.isArray(st.res && st.res.data) ? st.res.data : [];
       state.zoneDocs[zone] = vals.map((v) => ({ value: v }));
-      box.innerHTML = renderDistinctResult(st.res);
+      box.innerHTML = renderDistinctResult(st.res, zone);
     } else if (st.kind === 'top') {
       state.zoneDocs[zone] = Array.isArray(st.res && st.res.data) ? st.res.data : [];
-      box.innerHTML = renderTopResult(st.res);
+      box.innerHTML = renderTopResult(st.res, zone);
     } else {
       state.zoneDocs[zone] = [];
       box.innerHTML = `<pre class="json-pre">${esc(JSON.stringify(st.res, null, 2))}</pre>`;
@@ -1320,6 +1363,11 @@ export function bindZone(zone) {
     if (seg) {
       state.view[zone] = seg.dataset.view;
       renderZone(zone);
+      return;
+    }
+    const echoBtn = e.target.closest('[data-act="show-echo"]');
+    if (echoBtn) {
+      openEchoModal(echoBtn.dataset.zone || zone);
       return;
     }
     const copyBtn = e.target.closest('[data-act="copy-json"]');

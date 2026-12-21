@@ -6,10 +6,13 @@ import { newGroup, renderBuilder } from './builder.js';
 import { syncTimeWindowUI } from './timewindow.js';
 import { PAGE_SIZES } from './constants.js';
 import { activateContext } from './connections.js';
+import { askConfirm } from './confirm.js';
 
 const LS_KEY = 'mqs_query_history_v1';
-const MAX_NON_FAV = 200;
-const MAX_FAV = 100;
+const LS_LIMIT_KEY = 'mqs_history_limit_v1';
+export const DEFAULT_HISTORY_LIMIT = 100;
+export const MIN_HISTORY_LIMIT = 1;
+export const MAX_HISTORY_LIMIT = 2000;
 
 const KIND_LABEL = { find: '查找', count: '计数', agg: '聚合', distinct: '去重', top: 'Top N' };
 const STATUS_LABEL = { ok: '成功', empty: '无结果', error: '失败', cancelled: '已取消' };
@@ -19,7 +22,23 @@ let historyTab = 'all';
 let historySearch = '';
 let historyCache = [];
 
-export function loadHistory() {
+function clampHistoryLimit(value) {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return DEFAULT_HISTORY_LIMIT;
+  return Math.min(MAX_HISTORY_LIMIT, Math.max(MIN_HISTORY_LIMIT, n));
+}
+
+export function getHistoryLimit() {
+  try {
+    const raw = localStorage.getItem(LS_LIMIT_KEY);
+    if (raw == null || raw === '') return DEFAULT_HISTORY_LIMIT;
+    return clampHistoryLimit(raw);
+  } catch (e) {
+    return DEFAULT_HISTORY_LIMIT;
+  }
+}
+
+function readStoredHistory() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return [];
@@ -30,31 +49,43 @@ export function loadHistory() {
   }
 }
 
+// 仅保留最近 limit 条记录（包含收藏），防止 localStorage 无限增长
 function pruneHistory(list) {
-  const out = [];
-  let fav = 0;
-  let nonFav = 0;
-  for (const entry of list) {
-    if (entry.favorite) {
-      if (fav < MAX_FAV) {
-        out.push(entry);
-        fav += 1;
-      }
-    } else if (nonFav < MAX_NON_FAV) {
-      out.push(entry);
-      nonFav += 1;
-    }
-  }
-  return out;
+  const limit = getHistoryLimit();
+  return (Array.isArray(list) ? list : []).slice(0, limit);
+}
+
+export function loadHistory() {
+  return pruneHistory(readStoredHistory());
+}
+
+export function setHistoryLimit(value) {
+  const limit = clampHistoryLimit(value);
+  try { localStorage.setItem(LS_LIMIT_KEY, String(limit)); } catch (e) { /* ignore */ }
+  const before = readStoredHistory();
+  const pruned = saveHistory(before);
+  bus.emit('history-change');
+  bus.emit('history-limit-change', { limit });
+  return { limit, before: before.length, after: pruned.length, removed: before.length - pruned.length };
 }
 
 export function saveHistory(list) {
-  const pruned = pruneHistory(Array.isArray(list) ? list : []);
+  const pruned = pruneHistory(list);
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(pruned));
   } catch (e) { /* ignore */ }
   historyCache = pruned;
   return pruned;
+}
+
+export function syncHistoryLimitUi() {
+  const limit = getHistoryLimit();
+  const badge = $('#historyLimitBadge');
+  if (badge) badge.textContent = `上限 ${limit} 条`;
+  const input = $('#historyLimitInput');
+  if (input && document.activeElement !== input) input.value = String(limit);
+  const now = $('#historyLimitNow');
+  if (now) now.textContent = `当前上限 ${limit} 条`;
 }
 
 function cloneJson(v) {
@@ -197,14 +228,14 @@ function renderHistoryList() {
       return hay.includes(q);
     });
   }
+  const clearBtn = $('#btnHistoryClear');
+  if (clearBtn) clearBtn.disabled = !loadHistory().some((x) => !x.favorite);
   if (!list.length) {
     box.innerHTML = `<div class="history-empty">${historyTab === 'fav' ? '暂无收藏的查询记录' : '暂无查询历史；执行一次查询后会自动记录'}</div>`;
     return;
   }
   box.innerHTML = list.map(itemHtml).join('');
   historyCache = list;
-  const clearBtn = $('#btnHistoryClear');
-  if (clearBtn) clearBtn.disabled = !loadHistory().some((x) => !x.favorite);
 }
 
 function syncHistoryTabUi() {
@@ -261,13 +292,16 @@ function reidNode(it) {
     value: it.value == null ? '' : String(it.value),
     valueType: it.valueType || 'auto',
     custom: !!it.custom,
+    enabled: it.enabled !== false,
   };
 }
 
 function reidGroup(g) {
   if (!g || typeof g !== 'object') return newGroup('and', []);
   const items = Array.isArray(g.items) ? g.items.map(reidNode).filter(Boolean) : [];
-  return newGroup(g.logic === 'or' ? 'or' : 'and', items);
+  const out = newGroup(g.logic === 'or' ? 'or' : 'and', items);
+  if (g.enabled === false) out.enabled = false;
+  return out;
 }
 
 function ensureSelectOption(sel, value) {
@@ -388,6 +422,9 @@ export async function restoreEntry(entry, runAfter) {
 export function initHistory() {
   if (bound) return;
   bound = true;
+  // 初始化时按当前上限压缩一次历史存储，避免旧数据长期超出上限
+  saveHistory(loadHistory());
+  syncHistoryLimitUi();
   const btn = $('#btnHistory');
   const modal = $('#historyModal');
   if (btn) btn.addEventListener('click', openHistoryModal);
@@ -418,12 +455,19 @@ export function initHistory() {
   }
   const clearBtn = $('#btnHistoryClear');
   if (clearBtn) {
-    clearBtn.addEventListener('click', () => {
+    clearBtn.addEventListener('click', async () => {
       if (!loadHistory().some((x) => !x.favorite)) {
         toast('没有可清空的非收藏记录');
         return;
       }
-      if (!window.confirm('确定清空所有非收藏的查询历史？收藏记录会保留。')) return;
+      const ok = await askConfirm({
+        title: '清空非收藏历史',
+        message: '确定清空所有非收藏的查询历史？\n收藏记录会保留。',
+        confirmText: '确认清空',
+        cancelText: '取消',
+        danger: true,
+      });
+      if (!ok) return;
       clearNonFavorites();
       renderHistoryList();
       toast('已清空非收藏历史记录');
@@ -462,6 +506,10 @@ export function initHistory() {
     }
   });
   bus.on('history-change', () => {
+    if (modal && modal.classList.contains('open')) renderHistoryList();
+  });
+  bus.on('history-limit-change', () => {
+    syncHistoryLimitUi();
     if (modal && modal.classList.contains('open')) renderHistoryList();
   });
 }
