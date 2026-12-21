@@ -27,7 +27,9 @@ ASSETS_DIR = os.path.realpath(os.path.join(HERE, "assets"))
 INDEX_NAME = "index.html"
 MAX_BODY = 8 * 1024 * 1024
 
+import app_update
 import mongo_engine as engine
+from app_version import APP_VERSION
 
 ALLOWED_ORIGIN_RE = __import__("re").compile(r"^(null|https?://(?:127\.0\.0\.1|localhost)(?::\d+)?)$")
 
@@ -54,6 +56,7 @@ def _health_payload():
     return {
         "ok": True,
         "version": "3.0",
+        "app_version": APP_VERSION,
         "mode": "pymongo-direct",
         "pymongo": ver,
         "crypto": engine.crypto_method(),
@@ -65,7 +68,7 @@ def _health_payload():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BsonLens/3.0"
+    server_version = "BsonLens/" + APP_VERSION
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # noqa: A003
@@ -197,6 +200,33 @@ class Handler(BaseHTTPRequestHandler):
                 res = {"ok": False, "kind": "SERVER-ERROR", "message": "字段读取失败：%s" % ex}
             self._send_json(200, res)
             return
+        if path == "/api/update/info":
+            try:
+                res = app_update.get_update_info()
+            except Exception as ex:  # noqa: BLE001
+                res = {"ok": False, "kind": "SERVER-ERROR", "message": "读取更新信息失败：%s" % ex}
+            self._send_json(200, res)
+            return
+        if path == "/api/update/check":
+            force = (qs.get("force") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+            try:
+                res = app_update.check_update(force=force)
+            except Exception as ex:  # noqa: BLE001
+                res = {"ok": False, "kind": "SERVER-ERROR", "message": "检查更新失败：%s" % ex}
+            self._send_json(200, res)
+            return
+        if path == "/api/update/status":
+            try:
+                res = {
+                    "ok": True,
+                    "current_version": APP_VERSION,
+                    "download": app_update.get_download_state(),
+                    "install": app_update.get_install_context(),
+                }
+            except Exception as ex:  # noqa: BLE001
+                res = {"ok": False, "kind": "SERVER-ERROR", "message": "读取更新状态失败：%s" % ex}
+            self._send_json(200, res)
+            return
         self._send_json(404, {"ok": False, "kind": "NOT-FOUND", "message": "not found"})
 
     def _handle_post(self):
@@ -220,9 +250,21 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/query/cancel":
                 body = self._read_json_body()
                 res = engine.cancel_request(body.get("request_id"))
+            elif path == "/api/update/download":
+                body = self._read_json_body()
+                res = app_update.start_download(body.get("version"))
+            elif path == "/api/update/install":
+                body = self._read_json_body()
+                res = app_update.start_install(body.get("version"))
+            elif path == "/api/update/open-release":
+                body = self._read_json_body()
+                res = app_update.open_release_page(body.get("version"))
             else:
                 self._send_json(404, {"ok": False, "kind": "NOT-FOUND", "message": "not found"})
                 return
+        except app_update.UpdateError as ex:
+            self._send_json(400, {"ok": False, "kind": ex.kind, "message": ex.message})
+            return
         except engine.EngineError as ex:
             self._send_json(400, {"ok": False, "kind": ex.kind, "message": ex.message})
             return

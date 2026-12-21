@@ -20,6 +20,8 @@ import urllib.request
 from logging.handlers import RotatingFileHandler
 from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
+from app_version import APP_VERSION
+
 APP_NAME = "BsonLens"
 LEGACY_APP_NAME = "MongoStudio"
 DEFAULT_PORT = 18765
@@ -140,7 +142,8 @@ def _probe_existing(port, profiles_file):
         with urllib.request.urlopen(url, timeout=0.6) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         same_file = os.path.normcase(os.path.abspath(str(data.get("profiles_file") or ""))) == os.path.normcase(os.path.abspath(profiles_file))
-        if data.get("ok") and data.get("mode") == "pymongo-direct" and same_file:
+        same_version = str(data.get("app_version") or "") == APP_VERSION
+        if data.get("ok") and data.get("mode") == "pymongo-direct" and same_file and same_version:
             return True
     except Exception:
         pass
@@ -179,6 +182,34 @@ def _desktop_url(url):
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(query), parts.fragment))
 
 
+class DesktopApi:
+    """暴露给前端的最小桌面能力：应用内更新启动后安全关闭当前窗口。"""
+
+    def __init__(self):
+        self._window = None
+        self._closing = False
+
+    def attach(self, window):
+        self._window = window
+
+    def close_for_update(self):
+        if self._closing:
+            return True
+        self._closing = True
+        window = self._window
+        if window is None:
+            return False
+
+        def _close():
+            try:
+                window.destroy()
+            except Exception:
+                logging.getLogger("bsonlens_desktop").exception("failed to close window for update")
+
+        threading.Timer(0.35, _close).start()
+        return True
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="BsonLens desktop client")
     ap.add_argument("--port", type=int, default=int(os.environ.get("MQS_DESKTOP_PORT", str(DEFAULT_PORT))))
@@ -190,7 +221,7 @@ def main(argv=None):
     data_dir = _data_dir()
     log_path = _setup_logging(data_dir)
     log = logging.getLogger("bsonlens_desktop")
-    log.info("starting: frozen=%s python=%s data_dir=%s", getattr(sys, "frozen", False), sys.executable, data_dir)
+    log.info("starting: version=%s frozen=%s python=%s data_dir=%s", APP_VERSION, getattr(sys, "frozen", False), sys.executable, data_dir)
 
     httpd = None
     spawned = False
@@ -222,8 +253,9 @@ def main(argv=None):
         os.makedirs(webview_dir, exist_ok=True)
         win_w, win_h, dpi_scale = _window_geometry(1440, 900)
         log.info("window geometry: %dx%d (dpi_scale=%.2f)", win_w, win_h, dpi_scale)
+        desktop_api = DesktopApi()
         window = webview.create_window(
-            "BsonLens",
+            "BsonLens %s" % APP_VERSION,
             url,
             width=win_w,
             height=win_h,
@@ -232,7 +264,9 @@ def main(argv=None):
             text_select=True,
             zoomable=False,
             background_color="#0f172a",
+            js_api=desktop_api,
         )
+        desktop_api.attach(window)
 
         icon_path = os.path.join(HERE, "assets", "app.ico")
         webview.start(

@@ -48,7 +48,7 @@
           <button class="btn write-mode-btn safe" id="btnWriteMode" type="button" aria-haspopup="menu" aria-expanded="false" title="写入安全模式：安全确认（点击切换）">🛡 安全写入</button>
           <div class="write-mode-pop" id="writeModePop" role="menu" hidden></div>
         </div>
-        <button class="btn" id="btnSettings" title="设置：外观模式 / 主题色 / 界面字体 / 动效 / 预设模板">⚙ 设置</button>
+        <button class="btn" id="btnSettings" title="设置：外观模式 / 主题色 / 界面字体 / 动效 / 预设模板 / 关于与更新">⚙ 设置</button>
         <button class="btn" id="btnHistory" title="查询历史与收藏">🕘 历史</button>
         <button class="btn" id="btnRefreshMeta" title="重新读取连接列表 / 当前连接库表信息 / 采样字段">↻ 刷新连接</button>
       </div>
@@ -546,9 +546,35 @@
           <div class="modal-hint" id="presetFieldHint"></div>
         </div>
       </section>
+
+      <section class="settings-sec" id="settingsUpdateSec">
+        <div class="settings-h">关于与更新 <span class="hint">从 GitHub Releases 检查更新</span></div>
+        <div class="update-head">
+          <div class="update-brand">
+            <span class="update-name">BsonLens</span>
+            <span class="update-version" id="updateCurrentVersion">v—</span>
+            <span class="update-mode" id="updateInstallMode"></span>
+          </div>
+          <div class="update-head-actions">
+            <button class="btn slim" id="btnUpdateCheck" type="button">检查更新</button>
+            <button class="btn slim" id="btnUpdateReleasePage" type="button" title="在浏览器中打开 GitHub Releases 页面">Releases 页面</button>
+          </div>
+        </div>
+        <div class="update-status muted" id="updateStatus">正在读取版本信息…</div>
+        <div class="update-notes" id="updateNotes" hidden></div>
+        <div class="update-progress" id="updateProgress" hidden>
+          <div class="update-progress-track"><span class="update-progress-fill" id="updateProgressFill"></span></div>
+          <div class="update-progress-text" id="updateProgressText"></div>
+        </div>
+        <div class="update-actions" id="updateActionRow" hidden>
+          <button class="btn slim primary" id="btnUpdatePrimary" type="button" hidden>下载并安装更新</button>
+          <span class="modal-hint update-action-hint" id="updateActionHint"></span>
+        </div>
+        <label class="check update-auto"><input type="checkbox" id="updateAutoCheck" checked> 启动时在后台检查更新（不阻塞界面，内网或无网络时静默跳过）</label>
+      </section>
     </div>
     <div class="modal-foot">
-      <span class="modal-hint">主题、主题色、字体、动效与预设模板保存在本机浏览器，刷新后保留。</span>
+      <span class="modal-hint">主题、主题色、字体、动效与预设模板保存在本机浏览器，刷新后保留；连接配置与更新缓存保存在本机用户目录。</span>
       <span class="flex-spacer"></span>
       <button class="btn primary slim" id="btnSettingsDone" type="button">完成</button>
     </div>

@@ -1,5 +1,7 @@
 #define MyAppName "BsonLens"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.0.0"
+#endif
 #define MyAppPublisher "BsonLens"
 #define MyAppURL "https://github.com/yeahhh-z/bsonlens"
 #define MyAppExeName "BsonLens.exe"
@@ -51,8 +53,14 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: ShouldRelaunchAfterSilent
 
 [Code]
+function ShouldRelaunchAfterSilent(): Boolean;
+begin
+  Result := (ExpandConstant('{param:RELAUNCH|0}') = '1') and WizardSilent();
+end;
+
 function HasWebView2(): Boolean;
 var
   pv: String;

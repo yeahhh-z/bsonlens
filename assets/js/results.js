@@ -9,6 +9,7 @@ import { exportSingleDoc, exportDocs, safeFileName, stampNow } from './exporter.
 import { safePost } from './api.js';
 import { startRun, finishRun, isRunCurrent, payloadWithRun, cancelRun } from './runcontrol.js';
 import { openSaveQueryDialog } from './savedqueries.js';
+import { XML_AUTO_FORMAT_LIMIT, looksLikeXmlString, tryPrettyXmlString } from './xmlformat.js';
 
 // ---------------- 列宽 / 列顺序 / 抽屉宽度 (支持拖拽调整并持久化) ----------------
 const COL_MIN = 44;
@@ -1564,6 +1565,14 @@ function tryPrettyJsonString(raw) {
   }
 }
 
+function tryPrettyStructuredString(raw) {
+  const json = tryPrettyJsonString(raw);
+  if (json !== null) return { kind: 'json', pretty: json };
+  const xml = tryPrettyXmlString(raw);
+  if (xml !== null) return { kind: 'xml', pretty: xml };
+  return null;
+}
+
 function expandablePreHtml(text, extraCls, foldThreshold) {
   const canFold = text.length > (foldThreshold || 800);
   const cls = 'json-pre kv-long ' + (extraCls || '') + (canFold ? ' is-clamped' : '');
@@ -1591,11 +1600,15 @@ function renderDocDetailHtml(doc) {
       const s = String(v);
       valHtml = `<span class="kv-utc">UTC&nbsp;&nbsp;${esc(s)}</span><span class="kv-local">本地&nbsp;${esc(utcStrToLocalStr(s))}</span>`;
     } else if (typeof v === 'string') {
-      const pretty = tryPrettyJsonString(v);
+      const formatted = tryPrettyStructuredString(v);
+      const xmlLazy = !formatted && v.length > XML_AUTO_FORMAT_LIMIT && looksLikeXmlString(v);
       const isLong = (isLargeField(k) && v.length > 160) || v.length > 800;
-      if (pretty !== null) {
-        valHtml = `<div class="kv-val-bar"><button type="button" class="kv-json-toggle" data-json-toggle="1" aria-pressed="false">格式化 JSON</button><span class="kv-val-note">字符串内为合法 JSON</span></div>
-          <pre class="json-pre kv-str-raw">${esc(v)}</pre><pre class="json-pre kv-str-pretty" hidden>${esc(pretty)}</pre>`;
+      if (formatted !== null) {
+        const kind = formatted.kind;
+        const label = kind === 'xml' ? 'XML' : 'JSON';
+        valHtml = `<div class="kv-val-bar"><button type="button" class="kv-json-toggle" data-format-kind="${kind}" aria-pressed="false">格式化 ${label}</button><span class="kv-val-note">字符串内为合法 ${label}</span></div><pre class="json-pre kv-str-raw">${esc(v)}</pre><pre class="json-pre kv-str-pretty" hidden>${esc(formatted.pretty)}</pre>`;
+      } else if (xmlLazy) {
+        valHtml = `<div class="kv-val-bar"><button type="button" class="kv-json-toggle" data-format-kind="xml" data-xml-lazy="1" aria-pressed="false">格式化 XML</button><span class="kv-val-note kv-xml-note">XML 较长，点击后解析</span></div><pre class="json-pre kv-str-raw">${esc(v)}</pre><pre class="json-pre kv-str-pretty" hidden></pre>`;
       } else if (isLong) {
         valHtml = expandablePreHtml(v, 'kv-long-text', 800);
       } else {
@@ -1628,7 +1641,7 @@ function renderDocDetailHtml(doc) {
   }).join('');
   return `<div class="kv-table">${rows}</div>
     <div class="drawer-search-empty">没有匹配的字段</div>
-    <div class="drawer-sub">提示：Esc 关闭；↑/↓ 切换上一条/下一条文档；点击字段名左侧箭头可折叠单字段；支持搜索字段名/内容、格式化 JSON 字符串与导出当前文档。</div>`;
+    <div class="drawer-sub">提示：Esc 关闭；↑/↓ 切换上一条/下一条文档；点击字段名左侧箭头可折叠单字段；支持搜索字段名/内容、格式化 JSON/XML 字符串与导出当前文档。</div>`;
 }
 
 function copyFieldValue(v) {
@@ -1926,13 +1939,28 @@ export function initDrawer() {
         e.preventDefault();
         const val = jsonToggle.closest('.kv-val');
         if (!val) return;
-        const pretty = !val.classList.contains('show-pretty');
-        val.classList.toggle('show-pretty', pretty);
+        const kind = (jsonToggle.dataset.formatKind || 'json').toUpperCase();
         const rawPre = val.querySelector('.kv-str-raw');
         const prettyPre = val.querySelector('.kv-str-pretty');
+        if (jsonToggle.dataset.xmlLazy === '1') {
+          const rawText = rawPre ? rawPre.textContent : '';
+          const formatted = tryPrettyXmlString(rawText, { ignoreLimit: true });
+          if (formatted === null) {
+            toast('XML 解析失败，无法格式化');
+            const note = val.querySelector('.kv-xml-note');
+            if (note) note.textContent = 'XML 格式不完整或包含不支持的声明';
+            return;
+          }
+          if (prettyPre) prettyPre.textContent = formatted;
+          delete jsonToggle.dataset.xmlLazy;
+          const note = val.querySelector('.kv-xml-note');
+          if (note) note.textContent = '字符串内为合法 XML';
+        }
+        const pretty = !val.classList.contains('show-pretty');
+        val.classList.toggle('show-pretty', pretty);
         if (rawPre) rawPre.hidden = pretty;
         if (prettyPre) prettyPre.hidden = !pretty;
-        jsonToggle.textContent = pretty ? '查看原文' : '格式化 JSON';
+        jsonToggle.textContent = pretty ? '查看原文' : `格式化 ${kind}`;
         jsonToggle.setAttribute('aria-pressed', pretty ? 'true' : 'false');
         return;
       }

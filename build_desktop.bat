@@ -22,6 +22,7 @@ if not exist "%ROOT%build" mkdir "%ROOT%build"
   --workpath "%TEMP%\mqs_pyinstaller_work" ^
   --specpath "%ROOT%build" ^
   --add-data "%ROOT%index.html;." ^
+  --add-data "%ROOT%VERSION;." ^
   --add-data "%ROOT%assets;assets" ^
   --hidden-import pymongo --hidden-import bson ^
   "%ROOT%bsonlens_desktop.py"

@@ -51,7 +51,7 @@
 ### 结果表格与文档详情
 
 - 自适应结果表格：支持列宽拖拽、列顺序调整、列固定、列显隐、右键列菜单和单元格复制。
-- 文档详情抽屉：支持 **↑ / ↓** 在文档间上下移动、字段名/值右上角一键复制、字段搜索、长文本折叠与换行切换、JSON 格式化展示。
+- 文档详情抽屉：支持 **↑ / ↓** 在文档间上下移动、字段名/值右上角一键复制、字段搜索、长文本折叠与换行切换、JSON/XML 格式化展示（自动检测合法 JSON/XML 字符串，超大 XML 点击后按需解析）。
 - 支持 Extended JSON 文档的新增、整体替换编辑与删除，配合写入安全模式使用。
 - 查询结果支持导出为 JSON、CSV、NDJSON，文档详情抽屉支持将当前文档导出为 JSON 文件。
 
@@ -72,6 +72,15 @@
 - 查询反馈特效：无特效 / 轻量 / 标准 / 炫彩，支持自动（按结果切换）、彩带、爆炸粒子、水波纹、星光和数据字符等样式，可调节强度并遵循系统「减少动态效果」。
 - 查询历史、收藏、已保存查询管理，支持保存查询 JSON 导入/导出与结果导出。
 
+### 版本信息与应用更新
+
+- 版本号统一来自仓库根目录 `VERSION` 文件（当前首个版本 `0.0.1`），同步注入桌面窗口标题、本地健康接口、安装程序与前端「设置 → 关于与更新」。
+- 应用内置检查更新：访问 GitHub Releases 官方接口，读取发布清单 `BsonLens-Update.json` 并比较 SemVer 版本号；不依赖第三方更新服务。
+- 安装版（当前用户安装 / 所有用户安装）支持应用内下载安装包、校验大小与 SHA-256，经用户确认后静默安装并自动重启；所有用户安装会由 Windows 请求 UAC 权限。
+- 便携版与源码/浏览器模式不会尝试覆盖运行中的程序，更新区域会给出提示并打开 Releases 页面手动下载。
+- 启动时后台检查更新可关闭（设置中提供开关）；检查与下载均在后台执行，不阻塞主界面；内网或无网络时快速失败并给出友好提示，不影响正常查询和其他功能。
+- 只允许访问 GitHub 官方仓库的 HTTPS 资源；更新清单版本必须与 Release 标签一致，安装包文件名、大小与哈希均按清单校验。更新过程不会删除 `connections.json`、用户数据目录或 WebView2 本地设置。
+
 ## 技术栈
 
 | 层次 | 技术 |
@@ -91,18 +100,30 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `BsonLens-Setup-1.0.0-x64.exe` | **推荐**，标准 Windows 安装程序（Inno Setup） |
+| `BsonLens-Setup-0.0.1-x64.exe` | **推荐**，标准 Windows 安装程序（Inno Setup），支持应用内更新 |
 | `BsonLens_Windows_x64.zip` | 绿色免安装便携版，解压后运行 `BsonLens.exe` |
 | `SHA256SUMS.txt` | 发布文件 SHA-256 校验值 |
+| `BsonLens-Update.json` | 应用内更新清单（版本、安装包大小与 SHA-256），**发布时必须上传** |
 
 使用安装程序时：
 
-1. 运行 `BsonLens-Setup-1.0.0-x64.exe`，按向导选择「仅为我安装」或「为所有用户安装」；
+1. 运行 `BsonLens-Setup-0.0.1-x64.exe`，按向导选择「仅为我安装」或「为所有用户安装」；
 2. 在「选择目标位置」页面可修改安装目录（「仅为我安装」默认 `%LOCALAPPDATA%\Programs\BsonLens`，「为所有用户安装」默认 `C:\Program Files\BsonLens`）；
 3. 勾选是否创建桌面快捷方式，安装程序同时会创建开始菜单快捷方式与卸载入口；
 4. 安装完成后可直接启动 BsonLens，首次打开为空配置界面，按下方步骤添加 MongoDB 连接即可。
 
 > 系统要求：Windows 10 / 11 x64；桌面窗口依赖 Microsoft Edge WebView2 Runtime（Windows 11 通常已预装）。安装包不包含任何个人连接配置或密码。
+
+### 关于应用内更新
+
+打开「设置 → 关于与更新」可查看当前版本、安装方式并手动检查更新。安装版检测到新版本后的流程：
+
+1. 点击「下载并安装更新」，后台从 GitHub Release 下载官方安装包到 `%LOCALAPPDATA%\BsonLens\updates`，界面显示下载进度；
+2. 下载完成后按更新清单校验文件大小与 SHA-256；校验失败会删除临时文件并提示重试；
+3. 点击「立即安装并重启」并确认后，安装程序以静默方式覆盖安装并保留连接配置与本地设置，安装完成后自动重新启动 BsonLens；
+4. 所有用户安装可能需要管理员权限确认；如在 UAC 弹窗中取消，可重新点击安装。
+
+> 便携版无法在运行中覆盖自身文件，源码/浏览器模式没有安装上下文，这两种方式会在更新区域提示手动下载。应用内更新只识别包含 `BsonLens-Update.json` 的 GitHub Release；未包含更新清单的历史 Release 会被忽略。安装包暂未进行代码签名，Windows SmartScreen 可能提示「未知发布者」，请核对 SHA-256 后运行。
 
 ## 快速开始
 
@@ -142,7 +163,7 @@ python bsonlens_desktop.py
 %LOCALAPPDATA%\BsonLens
 ```
 
-其中包含连接配置 `connections.json`、运行日志 `bsonlens.log` 和 WebView2 本地数据。首次从旧版本数据目录升级时，如旧目录存在非空连接配置，会自动迁移到新目录。
+其中包含连接配置 `connections.json`、运行日志 `bsonlens.log`、更新下载缓存 `updates\` 和 WebView2 本地数据。首次从旧版本数据目录升级时，如旧目录存在非空连接配置，会自动迁移到新目录。
 
 ### 方式三：打包 Windows 桌面版
 
@@ -150,7 +171,7 @@ python bsonlens_desktop.py
 
 1. 自动探测本机 `python` / `py`；
 2. 在 `%TEMP%\mqs_pack_venv` 创建临时虚拟环境并安装 `pymongo`、`pywebview`、`pyinstaller`；
-3. 使用 PyInstaller 生成 `dist\BsonLens\BsonLens.exe`（`--onedir` 目录形态）。
+3. 使用 PyInstaller 生成 `dist\BsonLens\BsonLens.exe`（`--onedir` 目录形态），并将根目录 `VERSION` 一并打入应用。
 
 ```powershell
 .\build_desktop.bat
@@ -166,13 +187,37 @@ python bsonlens_desktop.py
 .\build_installer.bat
 ```
 
-脚本会调用 Inno Setup 的 `ISCC.exe` 编译 `installer\BsonLens.iss`，输出：
+脚本会读取根目录 `VERSION`，通过 `/DMyAppVersion` 传入 Inno Setup 并编译 `installer\BsonLens.iss`，输出（以当前 `VERSION=0.0.1` 为例）：
 
 ```text
-release\BsonLens-Setup-1.0.0-x64.exe
+release\BsonLens-Setup-0.0.1-x64.exe
 ```
 
-安装脚本配置位于 `installer\BsonLens.iss`，中文界面翻译位于 `installer\ChineseSimplified.isl`。
+安装脚本配置位于 `installer\BsonLens.iss`，中文界面翻译位于 `installer\ChineseSimplified.isl`。安装程序支持 `/RELAUNCH=1` 参数，静默更新完成后自动重新启动应用。
+
+### 方式五：一键生成完整发布资产
+
+需要同时生成安装程序、便携 zip、校验文件与更新清单时，运行：
+
+```powershell
+.\build_release.bat
+```
+
+该脚本依次执行 `build_desktop.bat`、`build_installer.bat` 与 `build_release_meta.py`，在 `release\` 下生成：
+
+```text
+release\BsonLens-Setup-0.0.1-x64.exe
+release\BsonLens_Windows_x64.zip
+release\SHA256SUMS.txt
+release\BsonLens-Update.json
+```
+
+发布新版本时：
+
+1. 修改根目录 `VERSION`（例如 `0.0.2`），保持 SemVer 格式 `X.Y.Z`；
+2. 运行 `.\build_release.bat` 并完成本机启动验证；
+3. 在 GitHub 创建对应标签（例如 `v0.0.2`）的 Release，**同时上传以上 4 个文件**；
+4. 客户端会读取最新 Release 中的 `BsonLens-Update.json` 并比较版本号；缺少该清单的 Release 不会被应用内更新识别。
 
 ## 首次使用
 
@@ -191,30 +236,39 @@ release\BsonLens-Setup-1.0.0-x64.exe
 | 主题 / 字体 / 特效 / 面板布局 | 浏览器 `localStorage` | 每个页面源独立保存 |
 | 查询历史 / 收藏 / 保存查询 | 浏览器 `localStorage` | 保存在本机浏览器或 WebView2 数据目录 |
 | 运行日志 | 桌面模式：`%LOCALAPPDATA%\BsonLens\bsonlens.log` | RotatingFileHandler，单文件约 1 MB，保留 2 份备份 |
+| 更新下载缓存 | 桌面模式：`%LOCALAPPDATA%\BsonLens\updates\` | 从 GitHub Release 下载的安装程序，校验通过后等待用户确认安装 |
+| 应用版本 | 仓库根目录 `VERSION` | 单一版本来源；打包时写入安装程序与桌面程序，前端通过本地接口读取 |
 
 可用环境变量：
 
 - `MQS_PORT`：本地服务默认端口（默认 `8765`）
 - `MQS_DESKTOP_PORT`：桌面窗口默认起始端口（默认 `18765`）
 - `MQS_PROFILES_FILE`：显式指定连接配置文件路径（适合多环境隔离或测试）
+- `MQS_UPDATE_DIR`：覆盖更新下载缓存目录（测试或多环境隔离时使用）
+- `MQS_UPDATE_API_BASE` / `MQS_UPDATE_REPO`：仅用于本地模拟更新服务测试；正式运行默认使用 `https://api.github.com` 与 `yeahhh-z/bsonlens`，非默认 API 地址时只额外放行本机回环 HTTP 地址。
 
 ## 项目结构
 
 ```text
 bsonlens/
 ├── index.html                  # 主界面与弹窗 DOM
+├── VERSION                     # 应用版本号单一来源（当前 0.0.1）
 ├── assets/
 │   ├── app.ico                 # 应用图标
 │   ├── css/
 │   │   ├── app.css             # 布局、组件与交互样式
 │   │   └── theme.css           # 主题变量与四套配色
-│   └── js/                     # 27 个 ES Module 前端模块（无打包步骤）
+│   └── js/                     # 29 个 ES Module 前端模块（无打包步骤）
 ├── mongo_engine.py             # 多连接、查询、聚合、写入与 Explain 引擎
-├── mongo_query_server.py       # 本地 HTTP 静态托管与 /api 桥接服务
+├── mongo_query_server.py       # 本地 HTTP 静态托管与 /api 桥接服务（含更新接口）
+├── app_version.py              # 读取 VERSION 的版本信息模块
+├── app_update.py               # GitHub Releases 检查、下载校验与安装调度
 ├── bsonlens_desktop.py         # pywebview 桌面入口
 ├── start_bsonlens.bat          # 浏览器模式启动脚本
 ├── build_desktop.bat           # PyInstaller 桌面版构建脚本
 ├── build_installer.bat         # Inno Setup 安装程序构建脚本
+├── build_release.bat           # 一键构建发布资产脚本
+├── build_release_meta.py       # 生成便携 zip、SHA256SUMS 与更新清单
 ├── installer/
 │   ├── BsonLens.iss            # Inno Setup 安装脚本
 │   └── ChineseSimplified.isl   # 简体中文安装界面翻译
@@ -245,6 +299,15 @@ bsonlens/
 
 **Q：如何清空本机保存的数据？**
 浏览器模式删除项目根目录的 `connections.json`；桌面模式关闭程序后删除 `%LOCALAPPDATA%\BsonLens\connections.json`（以及需要时的 WebView2 数据目录）。浏览器偏好可清除对应站点的 `localStorage`。
+
+**Q：内网电脑点击「检查更新」会卡住吗？**
+不会。更新检查与下载都在后台执行，不阻塞查询和其他功能；无外网时通常数秒内提示无法连接更新服务器，可关闭「启动时在后台检查更新」，或直接通过 Releases 页面手动下载离线包。内网批量部署仍建议使用仓库提供的安装包与 WebView2 离线安装器。
+
+**Q：更新时连接配置会丢失吗？**
+不会。连接配置保存在 `%LOCALAPPDATA%\BsonLens\connections.json`，WebView2 `localStorage` 与主题/历史记录也保存在用户数据目录；安装程序只覆盖程序安装目录（默认排除 `connections.json` 与日志），更新完成后会自动重新启动。
+
+**Q：为什么点击「检查更新」提示已是最新，但 GitHub 上有旧 Release？**
+应用内更新只识别包含 `BsonLens-Update.json` 更新清单的 Release，并比较 SemVer 版本号；缺少清单的历史 Release 会被忽略，不会触发下载或降级。发布新版本时请使用 `build_release.bat` 生成并上传完整的 4 个发布资产。
 
 ## 路线图
 

@@ -14,6 +14,7 @@ import {
   presetLabel, opLabel, valueTypeLabel, makePresetId,
 } from './presets.js';
 import { getFxSettings, saveFxSettings, fxPreview } from './effects.js';
+import { initUpdater, openUpdaterPanel } from './updater.js';
 
 let bound = false;
 const FX_MODE_LABEL = { off: '无特效', light: '轻量', standard: '标准', vivid: '炫彩' };
@@ -259,6 +260,7 @@ function openSettings() {
   renderPresetList();
   resetPresetForm();
   modal.classList.add('open');
+  openUpdaterPanel();
 }
 
 function closeSettings() {
@@ -513,4 +515,5 @@ export function initSettings() {
     updatePresetFieldHint();
     if (modal.classList.contains('open')) renderPresetList();
   });
+  initUpdater();
 }
