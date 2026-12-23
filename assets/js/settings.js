@@ -20,6 +20,10 @@ import {
   MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
 } from './history.js';
 import { askConfirm } from './confirm.js';
+import {
+  getTimeoutSettings, setTimeoutSettings, validateTimeoutSeconds, formatTimeoutSec, timeoutSummary,
+  DEFAULT_QUERY_TIMEOUT_SEC, DEFAULT_PIPELINE_TIMEOUT_SEC,
+} from './querytimeout.js';
 
 let bound = false;
 const FX_MODE_LABEL = { off: '无特效', light: '轻量', standard: '标准', vivid: '炫彩' };
@@ -272,6 +276,55 @@ function applyHistoryLimitFromUI() {
     : `已设置查询历史上限为 ${res.limit} 条`);
 }
 
+function syncTimeoutUI() {
+  const s = getTimeoutSettings();
+  const qInput = $('#queryTimeoutInput');
+  const qChk = $('#queryTimeoutUnlimited');
+  const pInput = $('#pipelineTimeoutInput');
+  const pChk = $('#pipelineTimeoutUnlimited');
+  const now = $('#queryTimeoutNow');
+  if (qInput) {
+    qInput.value = String(s.querySec === 0 ? DEFAULT_QUERY_TIMEOUT_SEC : s.querySec);
+    qInput.disabled = s.querySec === 0;
+  }
+  if (qChk) qChk.checked = s.querySec === 0;
+  if (pInput) {
+    pInput.value = String(s.pipelineSec === 0 ? DEFAULT_PIPELINE_TIMEOUT_SEC : s.pipelineSec);
+    pInput.disabled = s.pipelineSec === 0;
+  }
+  if (pChk) pChk.checked = s.pipelineSec === 0;
+  if (now) now.textContent = `当前：${timeoutSummary(s)}`;
+}
+
+function readTimeoutField(inputSel, checkSel, label) {
+  const chk = $(checkSel);
+  if (chk && chk.checked) return { ok: true, value: 0 };
+  const input = $(inputSel);
+  const res = validateTimeoutSeconds(input ? input.value : '');
+  if (!res.ok) return { ok: false, error: `${label}：${res.error}` };
+  return res;
+}
+
+function applyTimeoutFromUI() {
+  const q = readTimeoutField('#queryTimeoutInput', '#queryTimeoutUnlimited', '普通查询超时');
+  if (!q.ok) {
+    toast(q.error);
+    const input = $('#queryTimeoutInput');
+    if (input) input.focus();
+    return;
+  }
+  const p = readTimeoutField('#pipelineTimeoutInput', '#pipelineTimeoutUnlimited', '聚合管道超时');
+  if (!p.ok) {
+    toast(p.error);
+    const input = $('#pipelineTimeoutInput');
+    if (input) input.focus();
+    return;
+  }
+  const saved = setTimeoutSettings({ querySec: q.value, pipelineSec: p.value });
+  syncTimeoutUI();
+  toast(`已应用超时设置：普通查询 ${formatTimeoutSec(saved.querySec)} / 聚合管道 ${formatTimeoutSec(saved.pipelineSec)}`);
+}
+
 function openSettings() {
   const modal = $('#settingsModal');
   if (!modal) return;
@@ -282,6 +335,7 @@ function openSettings() {
   renderPresetList();
   resetPresetForm();
   syncHistoryLimitUi();
+  syncTimeoutUI();
   const limitInput = $('#historyLimitInput');
   if (limitInput) limitInput.value = String(getHistoryLimit());
   modal.classList.add('open');
@@ -481,6 +535,32 @@ export function initSettings() {
       }
     });
   }
+
+  // 查询超时
+  const btnTimeoutSave = $('#btnTimeoutSave');
+  if (btnTimeoutSave) btnTimeoutSave.addEventListener('click', applyTimeoutFromUI);
+  ['#queryTimeoutInput', '#pipelineTimeoutInput'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyTimeoutFromUI();
+      }
+    });
+  });
+  [['#queryTimeoutUnlimited', '#queryTimeoutInput'], ['#pipelineTimeoutUnlimited', '#pipelineTimeoutInput']].forEach(([chkSel, inputSel]) => {
+    const chk = $(chkSel);
+    const input = $(inputSel);
+    if (!chk || !input) return;
+    chk.addEventListener('change', () => {
+      input.disabled = chk.checked;
+      if (!chk.checked) {
+        input.focus();
+        input.select();
+      }
+    });
+  });
 
   // 预设模板
   const presetList = $('#presetList');

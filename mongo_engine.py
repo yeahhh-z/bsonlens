@@ -43,6 +43,7 @@ MAX_SAMPLE = 1000
 DEFAULT_SAMPLE = 200
 MAX_QUERY_MS = 30000
 MAX_PIPELINE_MS = 60000
+MAX_TIMEOUT_MS = 86400 * 1000
 MAX_DISTINCT = 5000
 
 _LOCK = threading.RLock()
@@ -254,7 +255,8 @@ def _build_client(profile, password):
     kwargs = {
         "serverSelectionTimeoutMS": 6000,
         "connectTimeoutMS": 6000,
-        "socketTimeoutMS": 60000,
+        # 查询超时由每次请求的 maxTimeMS 控制（0 表示无限制），不设置固定 socketTimeoutMS，
+        # 避免客户端 60 秒 socket 超时截断长查询或无限制查询。
         "retryWrites": False,
         "appname": "BsonLens",
     }
@@ -281,15 +283,43 @@ def _fp(profile, password):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _classify_error(ex):
+def _timeout_seconds_text(timeout_ms):
+    if timeout_ms % 1000 == 0:
+        return str(timeout_ms // 1000)
+    return ("%.3f" % (timeout_ms / 1000.0)).rstrip("0").rstrip(".")
+
+
+def _resolve_timeout_ms(payload, default_ms, label):
+    """解析请求中的 timeout_ms: 缺省用默认值, 0 表示无限制, 正数上限 MAX_TIMEOUT_MS。"""
+    raw = payload.get("timeout_ms")
+    if raw is None:
+        return int(default_ms)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise BadRequest("%s超时时间格式无效" % label)
+    if isinstance(raw, float):
+        if not raw.is_integer():
+            raise BadRequest("%s超时时间必须是整数毫秒" % label)
+        raw = int(raw)
+    raw = int(raw)
+    if raw < 0 or raw > MAX_TIMEOUT_MS:
+        raise BadRequest("%s超时时间必须在 0（无限制）到 %d 秒之间" % (
+            label, MAX_TIMEOUT_MS // 1000))
+    return raw
+
+
+def _classify_error(ex, timeout_ms=None):
     if isinstance(ex, (ServerSelectionTimeoutError, ConnectionFailure, AutoReconnect)):
         return "CONNECTION-FAILED", "无法连接 MongoDB：%s" % str(ex)[:500]
     msg_low = str(ex).lower()
     if getattr(ex, "code", None) == 18 or "authentication failed" in msg_low or "auth failed" in msg_low:
         return "AUTH-FAILED", "MongoDB 认证失败，请检查用户名、密码与 authSource：%s" % str(ex)[:400]
     if isinstance(ex, ExecutionTimeout) or getattr(ex, "code", None) == 50 or "time limit" in str(ex).lower():
-        return "TIMEOUT", "操作超时（超过 %d 秒限制），请缩小查询范围或增加索引/过滤条件：%s" % (
-            int(MAX_QUERY_MS / 1000), str(ex)[:300])
+        if timeout_ms is not None and timeout_ms <= 0:
+            return "TIMEOUT", "操作超时（当前超时设置为无限制，服务端返回超时），请缩小查询范围或检查聚合阶段中的 maxTimeMS：%s" % str(ex)[:300]
+        if timeout_ms is not None:
+            return "TIMEOUT", "操作超时（超过 %s 秒限制），请缩小查询范围或增加索引/过滤条件：%s" % (
+                _timeout_seconds_text(timeout_ms), str(ex)[:300])
+        return "TIMEOUT", "操作超时（服务端返回超时），请缩小查询范围或增加索引/过滤条件：%s" % str(ex)[:300]
     if isinstance(ex, (DuplicateKeyError, WriteError, DocumentTooLarge, CollectionInvalid, InvalidName)):
         return "WRITE-ERROR", "写操作失败：%s" % str(ex)[:500]
     if isinstance(ex, ConfigurationError):
@@ -301,8 +331,8 @@ def _classify_error(ex):
     return "SERVER-ERROR", str(ex)[:500]
 
 
-def _err(ex, op=None, elapsed_ms=0):
-    kind, msg = _classify_error(ex)
+def _err(ex, op=None, elapsed_ms=0, timeout_ms=None):
+    kind, msg = _classify_error(ex, timeout_ms)
     out = {"ok": False, "kind": kind, "message": msg, "elapsed_ms": elapsed_ms}
     if op:
         out["op"] = op
@@ -1077,6 +1107,7 @@ def handle_query(payload):
                 "started": started,
             }
         registered = True
+    timeout_ms = None
     try:
         if op in ("insert", "replace", "update", "delete", "get_doc"):
             write_mode = str(payload.get("write_mode") or "safe").strip().lower()
@@ -1090,6 +1121,10 @@ def handle_query(payload):
         window = _resolve_window(payload)
         eff_filter = _effective_filter(payload.get("filter"), window)
         echo = _echo(window, eff_filter)
+        if op in ("find", "count", "distinct", "top", "explain"):
+            timeout_ms = _resolve_timeout_ms(payload, MAX_QUERY_MS, "普通查询")
+        elif op == "pipeline":
+            timeout_ms = _resolve_timeout_ms(payload, MAX_PIPELINE_MS, "聚合管道")
 
         if op == "explain":
             limit = payload.get("limit", 50)
@@ -1120,6 +1155,8 @@ def handle_query(payload):
                 cmd["limit"] = limit
             if comment:
                 cmd["comment"] = comment
+            if timeout_ms and timeout_ms > 0:
+                cmd["maxTimeMS"] = timeout_ms
             t0 = time.time()
             raw = client[database].command({"explain": cmd, "verbosity": "executionStats"})
             elapsed = int((time.time() - t0) * 1000)
@@ -1149,7 +1186,9 @@ def handle_query(payload):
             cursor = cursor.sort([(sort_field, 1 if asc else -1)])
             if skip:
                 cursor = cursor.skip(skip)
-            cursor = cursor.limit(limit).max_time_ms(MAX_QUERY_MS)
+            cursor = cursor.limit(limit)
+            if timeout_ms and timeout_ms > 0:
+                cursor = cursor.max_time_ms(timeout_ms)
             docs = list(cursor)
             elapsed = int((time.time() - t0) * 1000)
             data = [_jsonable(d) for d in docs]
@@ -1161,7 +1200,9 @@ def handle_query(payload):
 
         if op == "count":
             t0 = time.time()
-            count_kwargs = {"maxTimeMS": MAX_QUERY_MS}
+            count_kwargs = {}
+            if timeout_ms and timeout_ms > 0:
+                count_kwargs["maxTimeMS"] = timeout_ms
             if comment:
                 count_kwargs["comment"] = comment
             n = col.count_documents(eff_filter, **count_kwargs)
@@ -1173,7 +1214,9 @@ def handle_query(payload):
         if op == "distinct":
             field = _validate_field_name(payload.get("field") or "_id", "去重字段")
             t0 = time.time()
-            distinct_kwargs = {"maxTimeMS": MAX_QUERY_MS}
+            distinct_kwargs = {}
+            if timeout_ms and timeout_ms > 0:
+                distinct_kwargs["maxTimeMS"] = timeout_ms
             if comment:
                 distinct_kwargs["comment"] = comment
             vals = col.distinct(field, eff_filter, **distinct_kwargs)
@@ -1201,7 +1244,9 @@ def handle_query(payload):
                 {"$sort": {"n": -1, "_id": 1}},
                 {"$limit": top_limit},
             ]
-            agg_kwargs = {"maxTimeMS": MAX_QUERY_MS, "allowDiskUse": True}
+            agg_kwargs = {"allowDiskUse": True}
+            if timeout_ms and timeout_ms > 0:
+                agg_kwargs["maxTimeMS"] = timeout_ms
             if comment:
                 agg_kwargs["comment"] = comment
             rows = [_jsonable(r) for r in col.aggregate(stages, **agg_kwargs)]
@@ -1230,7 +1275,9 @@ def handle_query(payload):
                 else:
                     stages.insert(0, {"$match": eff_filter})
             t0 = time.time()
-            agg_kwargs = {"maxTimeMS": MAX_PIPELINE_MS, "allowDiskUse": True}
+            agg_kwargs = {"allowDiskUse": True}
+            if timeout_ms and timeout_ms > 0:
+                agg_kwargs["maxTimeMS"] = timeout_ms
             if comment:
                 agg_kwargs["comment"] = comment
             cursor = col.aggregate(stages, **agg_kwargs)
@@ -1248,7 +1295,7 @@ def handle_query(payload):
         return {"ok": False, "kind": ex.kind, "message": ex.message,
                 "elapsed_ms": int((time.time() - started) * 1000)}
     except Exception as ex:
-        return _err(ex, op, int((time.time() - started) * 1000))
+        return _err(ex, op, int((time.time() - started) * 1000), timeout_ms)
     finally:
         if registered:
             with _LOCK:

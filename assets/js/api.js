@@ -1,6 +1,7 @@
 // 本地桥接服务 HTTP 封装 (默认同源 /api, 也允许侧栏自定义 apiBase)
 
 import { state } from './store.js';
+import { getTimeoutMsForOp } from './querytimeout.js';
 
 export function apiBase() {
   return (state.apiBase || '').replace(/\/+$/, '');
@@ -95,7 +96,12 @@ export async function postJson(path, body, opts = {}) {
 }
 
 export function safePost(body, opts = {}) {
-  return postJson('/api/query', body, opts);
+  const payload = body && typeof body === 'object' ? { ...body } : body;
+  if (payload && typeof payload === 'object') {
+    const timeoutMs = getTimeoutMsForOp(payload.op);
+    if (timeoutMs !== undefined) payload.timeout_ms = timeoutMs;
+  }
+  return postJson('/api/query', payload, opts);
 }
 
 export async function cancelQuery(requestId, conn) {
