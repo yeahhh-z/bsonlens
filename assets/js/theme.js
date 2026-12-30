@@ -171,6 +171,21 @@ export function applyAccent(value, persist = true) {
   return hex;
 }
 
+// 桌面端: 把当前主题同步给原生标题栏(dark/light/midnight/sepia), 浏览器环境静默跳过
+const DESKTOP_THEMES = ['dark', 'light', 'midnight', 'sepia'];
+
+export function syncDesktopTitlebar(themeName) {
+  try {
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || typeof api.set_window_theme !== 'function') return false;
+    const name = DESKTOP_THEMES.includes(themeName) ? themeName : 'dark';
+    Promise.resolve(api.set_window_theme(name)).catch(() => {});
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function applyTheme(name, persist = true) {
   const valid = THEMES.some((t) => t.v === name) ? name : 'dark';
   document.documentElement.setAttribute('data-theme', valid);
@@ -182,6 +197,7 @@ export function applyTheme(name, persist = true) {
   applyAccentVars(getStoredAccent());
   const sel = $('#themeSelect');
   if (sel && sel.value !== valid) sel.value = valid;
+  syncDesktopTitlebar(valid);
   bus.emit('theme-change', valid);
   return valid;
 }
@@ -195,6 +211,11 @@ export function initTheme() {
   if (sel) {
     sel.addEventListener('change', () => applyTheme(sel.value, true));
   }
+  try {
+    window.addEventListener('pywebviewready', () => {
+      syncDesktopTitlebar(document.documentElement.getAttribute('data-theme') || 'dark');
+    });
+  } catch (e) { /* ignore */ }
   // 系统深浅色变化时, 仅当用户从未手动选择过主题才跟随
   try {
     const mq = window.matchMedia('(prefers-color-scheme: light)');

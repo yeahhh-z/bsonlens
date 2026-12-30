@@ -13,7 +13,7 @@ import {
   loadPresets, savePresets, resetPresets, DEFAULT_PRESETS,
   presetLabel, opLabel, valueTypeLabel, makePresetId,
 } from './presets.js';
-import { getFxSettings, saveFxSettings, fxPreview } from './effects.js';
+import { getFxSettings, saveFxSettings, fxPreview, fxThemePulse } from './effects.js';
 import { initUpdater, openUpdaterPanel } from './updater.js';
 import {
   getHistoryLimit, setHistoryLimit, syncHistoryLimitUi,
@@ -27,7 +27,7 @@ import {
 
 let bound = false;
 const FX_MODE_LABEL = { off: '无特效', light: '轻量', standard: '标准', vivid: '炫彩' };
-const FX_STYLE_LABEL = { auto: '自动', confetti: '彩带', burst: '爆炸粒子', ripple: '水波纹', sparkle: '星光', data: '数据字符' };
+const FX_STYLE_LABEL = { auto: '自动', confetti: '彩带', burst: '爆炸粒子', ripple: '水波纹', sparkle: '星光', data: '数据字符', overdrive: '过载 · 边界流光' };
 
 function syncFxUI() {
   const s = getFxSettings();
@@ -36,16 +36,28 @@ function syncFxUI() {
   const intensity = $('#fxIntensity');
   const intensityNow = $('#fxIntensityNow');
   const follow = $('#fxFollowReduced');
+  const quality = $('#fxQuality');
+  const frameMode = $('#fxFrameMode');
+  const splashVariant = $('#fxSplashVariant');
+  const hover = $('#fxHover');
+  const haptics = $('#fxHaptics');
   const now = $('#fxNow');
   if (modeSel) modeSel.value = s.mode;
   if (styleSel) styleSel.value = s.style;
   if (intensity) intensity.value = String(s.intensity);
   if (intensityNow) intensityNow.textContent = s.intensity + '%';
   if (follow) follow.checked = !!s.followReducedMotion;
+  if (quality) quality.value = s.quality || 'auto';
+  if (frameMode) frameMode.value = s.frameMode || 'native';
+  if (splashVariant) splashVariant.value = s.splashVariant || 'cryo';
+  if (hover) hover.checked = s.hoverEnabled === true;
+  if (haptics) haptics.checked = !!s.hapticsEnabled;
   if (now) {
-    now.textContent = s.mode === 'off'
-      ? '当前：无特效'
-      : `当前：${FX_MODE_LABEL[s.mode] || s.mode} · ${FX_STYLE_LABEL[s.style] || s.style} · 强度 ${s.intensity}%`;
+    if (s.mode === 'off') {
+      now.textContent = '当前：无特效';
+    } else {
+      now.textContent = `当前：${FX_MODE_LABEL[s.mode] || s.mode} · ${FX_STYLE_LABEL[s.style] || s.style} · 强度 ${s.intensity}%`;
+    }
   }
 }
 
@@ -55,6 +67,11 @@ function applyFxFromUI() {
     style: ($('#fxStyle') || {}).value || 'auto',
     intensity: Number(($('#fxIntensity') || {}).value || 60),
     followReducedMotion: !!($('#fxFollowReduced') || {}).checked,
+    quality: ($('#fxQuality') || {}).value || 'auto',
+    frameMode: ($('#fxFrameMode') || {}).value || 'native',
+    hoverEnabled: !!($('#fxHover') || {}).checked,
+    hapticsEnabled: !!($('#fxHaptics') || {}).checked,
+    splashVariant: ($('#fxSplashVariant') || {}).value || 'cryo',
   });
   syncFxUI();
 }
@@ -390,6 +407,7 @@ export function initSettings() {
       if (!b || !b.dataset.themeMode) return;
       applyTheme(b.dataset.themeMode, true);
       syncAppearanceUI();
+      fxThemePulse(b);
       toast(b.dataset.themeMode === 'dark' ? '已切换到黑夜模式' : '已切换到白天模式');
     });
   }
@@ -403,6 +421,7 @@ export function initSettings() {
       if (!hex) return;
       applyAccent(hex, true);
       syncAppearanceUI();
+      fxThemePulse(b);
       const item = ACCENT_PRESETS.find((a) => a.v === hex);
       toast('已切换主题色：' + (item ? item.l : hex));
     });
@@ -421,6 +440,7 @@ export function initSettings() {
     picker.addEventListener('change', () => {
       applyAccent(picker.value, true);
       syncAppearanceUI();
+      fxThemePulse(picker);
       toast('已应用自定义主题色');
     });
   }
@@ -434,6 +454,7 @@ export function initSettings() {
     }
     applyAccent(hex, true);
     syncAppearanceUI();
+    fxThemePulse(btnAccentApply);
     toast('已应用主题色：' + hex);
   };
   const btnAccentApply = $('#btnAccentApply');
@@ -452,6 +473,7 @@ export function initSettings() {
     btnAccentReset.addEventListener('click', () => {
       applyAccent('', true);
       syncAppearanceUI();
+      fxThemePulse(btnAccentReset);
       toast('已恢复默认主题色');
     });
   }
@@ -502,7 +524,12 @@ export function initSettings() {
   const fxStyle = $('#fxStyle');
   const fxIntensity = $('#fxIntensity');
   const fxFollow = $('#fxFollowReduced');
-  [fxMode, fxStyle, fxFollow].forEach((el) => {
+  const fxQuality = $('#fxQuality');
+  const fxFrameMode = $('#fxFrameMode');
+  const fxSplashVariant = $('#fxSplashVariant');
+  const fxHover = $('#fxHover');
+  const fxHaptics = $('#fxHaptics');
+  [fxMode, fxStyle, fxFollow, fxQuality, fxFrameMode, fxSplashVariant, fxHover, fxHaptics].forEach((el) => {
     if (el) el.addEventListener('change', applyFxFromUI);
   });
   if (fxIntensity) {
@@ -518,8 +545,17 @@ export function initSettings() {
         return;
       }
       const rect = btnFxPreview.getBoundingClientRect();
-      const played = fxPreview({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-      if (!played) toast('系统已开启“减少动态效果”，已按设置跳过本次预览');
+      let played = false;
+      try {
+        played = fxPreview({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      } catch (e) {
+        played = false;
+      }
+      Promise.resolve(played).then((ok) => {
+        if (!ok) toast('已按减少动态效果或当前模式跳过预览');
+      }).catch(() => {
+        toast('当前环境无法预览特效（WebGL2 不可用时会自动回退经典特效）');
+      });
     });
   }
 

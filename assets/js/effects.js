@@ -3,12 +3,20 @@
 const LS_KEY = 'mqs_fx_settings_v1';
 const DEFAULTS = {
   mode: 'standard',          // off | light | standard | vivid
-  style: 'auto',             // auto | confetti | burst | ripple | sparkle | data
+  style: 'auto',             // auto | confetti | burst | ripple | sparkle | data | overdrive
   intensity: 60,             // 0..100
   followReducedMotion: true,
+  quality: 'auto',           // auto | high | medium | low
+  frameMode: 'native',       // native | even
+  hoverEnabled: false,       // Overdrive 行悬停光框(默认关闭)
+  hapticsEnabled: false,     // Overdrive 触觉反馈(默认关闭)
+  splashVariant: 'cryo',     // cryo | water (Overdrive 错误反馈材质)
 };
 const MODES = ['off', 'light', 'standard', 'vivid'];
-const STYLES = ['auto', 'confetti', 'burst', 'ripple', 'sparkle', 'data'];
+const STYLES = ['auto', 'confetti', 'burst', 'ripple', 'sparkle', 'data', 'overdrive'];
+const QUALITIES = ['auto', 'high', 'medium', 'low'];
+const FRAME_MODES = ['native', 'even'];
+const SPLASH_VARIANTS = ['cryo', 'water'];
 const PALETTE = ['#4c9aff', '#22d3ee', '#a78bfa', '#f472b6', '#facc15', '#34d399', '#fb923c'];
 const DATA_CHARS = '01{}[]<>$:._=+*#?';
 
@@ -23,6 +31,14 @@ let lastTs = 0;
 let particles = [];
 let rings = [];
 let inited = false;
+let classicResizeBound = false;
+let classicVisibilityBound = false;
+let od = null;
+let odLive = false;
+let odFailed = false;
+let odLoading = null;
+let reducedMq = null;
+let reducedHandler = null;
 
 function clampNumber(v, min, max, fallback) {
   const n = Number(v);
@@ -41,6 +57,11 @@ function loadSettings() {
       if (STYLES.includes(obj.style)) out.style = obj.style;
       out.intensity = clampNumber(obj.intensity, 0, 100, DEFAULTS.intensity);
       if (typeof obj.followReducedMotion === 'boolean') out.followReducedMotion = obj.followReducedMotion;
+      if (QUALITIES.includes(obj.quality)) out.quality = obj.quality;
+      if (FRAME_MODES.includes(obj.frameMode)) out.frameMode = obj.frameMode;
+      if (typeof obj.hoverEnabled === 'boolean') out.hoverEnabled = obj.hoverEnabled;
+      if (typeof obj.hapticsEnabled === 'boolean') out.hapticsEnabled = obj.hapticsEnabled;
+      if (SPLASH_VARIANTS.includes(obj.splashVariant)) out.splashVariant = obj.splashVariant;
     }
     return out;
   } catch (e) {
@@ -53,16 +74,35 @@ export function getFxSettings() {
 }
 
 export function saveFxSettings(next) {
+  const prevMode = current.mode;
+  const prevStyle = current.style;
   const merged = Object.assign({}, current, next || {});
   if (!MODES.includes(merged.mode)) merged.mode = DEFAULTS.mode;
   if (!STYLES.includes(merged.style)) merged.style = DEFAULTS.style;
   merged.intensity = clampNumber(merged.intensity, 0, 100, DEFAULTS.intensity);
   merged.followReducedMotion = !!merged.followReducedMotion;
+  if (!QUALITIES.includes(merged.quality)) merged.quality = DEFAULTS.quality;
+  if (!FRAME_MODES.includes(merged.frameMode)) merged.frameMode = DEFAULTS.frameMode;
+  merged.hoverEnabled = typeof merged.hoverEnabled === 'boolean' ? merged.hoverEnabled : false;
+  merged.hapticsEnabled = !!merged.hapticsEnabled;
+  if (!SPLASH_VARIANTS.includes(merged.splashVariant)) merged.splashVariant = DEFAULTS.splashVariant;
   current = merged;
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(current));
   } catch (e) { /* ignore */ }
-  if (current.mode === 'off') clearAll();
+  if (current.mode === 'off') {
+    hideClassicCanvas();
+    teardownOverdrive();
+    return getFxSettings();
+  }
+  if (current.style === 'overdrive') {
+    if (prevStyle !== 'overdrive' || prevMode === 'off') hideClassicCanvas();
+    syncOverdrive();
+  } else {
+    const wasOverdrive = prevStyle === 'overdrive';
+    teardownOverdrive();
+    if (wasOverdrive) hideClassicCanvas();
+  }
   return getFxSettings();
 }
 
@@ -79,7 +119,10 @@ function reducedBlocked() {
 }
 
 function ensureCanvas() {
-  if (canvas && ctx) return true;
+  if (canvas && ctx) {
+    canvas.classList.add('active');
+    return true;
+  }
   canvas = document.getElementById('fxCanvas');
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -89,9 +132,30 @@ function ensureCanvas() {
   }
   ctx = canvas.getContext('2d');
   if (!ctx) return false;
+  canvas.classList.add('active');
   resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
+  if (!classicResizeBound) {
+    window.addEventListener('resize', resizeCanvas);
+    classicResizeBound = true;
+  }
+  if (!classicVisibilityBound) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearAll();
+    });
+    classicVisibilityBound = true;
+  }
   return true;
+}
+
+function hideClassicCanvas() {
+  particles = [];
+  rings = [];
+  stopLoop();
+  if (ctx) {
+    try { ctx.clearRect(0, 0, vw, vh); } catch (e) { /* ignore */ }
+  }
+  const c = canvas || document.getElementById('fxCanvas');
+  if (c) c.classList.remove('active');
 }
 
 function resizeCanvas() {
@@ -175,14 +239,14 @@ function addParticle(p) {
 
 function spawnClickRipple(point, factor) {
   const p = setCanvasTarget(point);
-  const count = current.mode === 'vivid' ? 3 : current.mode === 'light' ? 1 : 2;
+  const count = current.mode === 'vivid' ? 2 : 1;
   for (let i = 0; i < count; i += 1) {
     addRing(p.x, p.y, {
-      r: 4,
-      maxR: (34 + i * 16) * Math.max(0.7, factor),
-      life: 420 + i * 70,
-      width: Math.max(1.6, 2.8 - i * 0.4),
-      delay: i * 55,
+      r: 3,
+      maxR: (i === 0 ? 28 : 36) * Math.max(0.8, Math.min(1.2, factor)),
+      life: 340,
+      width: 1.8,
+      delay: i * 40,
       color: accentColor(),
     });
   }
@@ -217,9 +281,10 @@ function spawnConfetti(x, y, factor, countBase) {
 function spawnBurst(x, y, factor, countBase, options = {}) {
   const count = Math.round(countBase * factor);
   const pal = options.colors || palette();
+  const speedScale = options.speedScale || 1;
   for (let i = 0; i < count; i += 1) {
-    const angle = (Math.PI * 2 * i) / count + randomBetween(-0.18, 0.18);
-    const speed = randomBetween(2.2, 8.2) * Math.min(1.35, Math.max(0.7, factor));
+    const angle = (Math.PI * 2 * i) / Math.max(1, count) + randomBetween(-0.18, 0.18);
+    const speed = randomBetween(2.2, 8.2) * speedScale * Math.min(1.35, Math.max(0.7, factor));
     addParticle({
       x,
       y,
@@ -282,9 +347,7 @@ function spawnData(x, y, factor) {
 
 function resolveStyle(outcome, kind) {
   if (current.style !== 'auto') return current.style;
-  if (outcome === 'error') return 'burst';
-  if (outcome === 'empty') return 'ripple';
-  return kind === 'find' ? 'confetti' : 'burst';
+  return 'ripple';
 }
 
 function startLoop() {
@@ -305,6 +368,8 @@ function clearAll() {
   rings = [];
   stopLoop();
   if (ctx) ctx.clearRect(0, 0, vw, vh);
+  const c = canvas || document.getElementById('fxCanvas');
+  if (c) c.classList.remove('active');
 }
 
 function tick(ts) {
@@ -401,10 +466,11 @@ function tick(ts) {
   } else {
     ctx.clearRect(0, 0, vw, vh);
     lastTs = 0;
+    if (canvas) canvas.classList.remove('active');
   }
 }
 
-export function fxClick(point, opts = {}) {
+function classicFxClick(point, opts = {}) {
   if (reducedBlocked()) return;
   if (!ensureCanvas()) return;
   const factor = scaleFactor() * (opts.factor || 1);
@@ -412,16 +478,26 @@ export function fxClick(point, opts = {}) {
   startLoop();
 }
 
-export function fxResult(outcome, opts = {}) {
-  if (reducedBlocked()) return;
+function classicFxResult(outcome, opts = {}) {
+  if (outcome === 'cancelled' || reducedBlocked()) return;
   if (!ensureCanvas()) return;
   const kind = opts.kind || 'find';
   const factor = scaleFactor();
-  const target = setCanvasTarget(opts.point);
-  if (outcome === 'cancelled') return;
+  let target = setCanvasTarget(opts.point);
+  const rippleStyle = outcome === 'success' ? resolveStyle('success', kind) : null;
+  if (rippleStyle === 'ripple' || outcome === 'error' || outcome === 'empty') {
+    const zone = zoneElForKind(kind);
+    const dot = zone && zone.querySelector ? (zone.querySelector('.result-status .dot') || zone.querySelector('.result-status')) : null;
+    const p = centerOf(dot) || centerOf(zone);
+    if (p) target = p;
+  }
   if (outcome === 'error') {
-    addRing(target.x, target.y, { maxR: 36, life: 360, width: 2, color: '#ef4444' });
-    spawnBurst(target.x, target.y, factor * 0.45, 14, { colors: ['#ef4444', '#f97316', '#fca5a5'], gravity: 0.12 });
+    addRing(target.x, target.y, { maxR: 42, life: 380, width: 1.8, color: '#ef4444' });
+    spawnBurst(target.x, target.y, factor * 0.4, 8, {
+      colors: ['#ef4444', '#fca5a5'],
+      gravity: 0.1,
+      speedScale: 0.55,
+    });
     startLoop();
     return;
   }
@@ -448,17 +524,16 @@ export function fxResult(outcome, opts = {}) {
     spawnBurst(target.x, target.y, factor, kind === 'find' ? 46 : 34);
     addRing(target.x, target.y, { maxR: 52 * factor, life: 380, width: 2, color: accentColor() });
   } else if (style === 'ripple') {
-    const n = current.mode === 'vivid' ? 5 : 4;
+    const n = current.mode === 'vivid' ? 3 : 2;
     for (let i = 0; i < n; i += 1) {
       addRing(target.x, target.y, {
-        maxR: (96 + i * 18) * Math.max(0.7, factor),
-        life: 760 + i * 90,
-        width: Math.max(1.5, 3 - i * 0.35),
-        delay: i * 95,
-        color: i % 2 ? accentColor() : pick(PALETTE),
+        maxR: 30 + i * 14,
+        life: 340 + i * 40,
+        width: 1.6,
+        delay: i * 60,
+        color: accentColor(),
       });
     }
-    spawnBurst(target.x, target.y, factor * 0.3, 10, { gravity: 0.03 });
   } else if (style === 'sparkle') {
     spawnSparkle(target.x, target.y, factor);
     addRing(target.x, target.y, { maxR: 44, life: 420, width: 1.6, color: accentColor() });
@@ -468,7 +543,7 @@ export function fxResult(outcome, opts = {}) {
   startLoop();
 }
 
-export function fxPreview(point) {
+function classicFxPreview(point) {
   if (current.mode === 'off') {
     clearAll();
     return false;
@@ -476,7 +551,7 @@ export function fxPreview(point) {
   if (current.followReducedMotion && prefersReduced()) return false;
   const p = setCanvasTarget(point);
   if (current.style === 'ripple') {
-    fxResult('empty', { point: p, kind: 'find' });
+    classicFxResult('empty', { point: p, kind: 'find' });
   } else if (current.style === 'sparkle') {
     if (!ensureCanvas()) return false;
     spawnSparkle(p.x, p.y, scaleFactor());
@@ -486,16 +561,258 @@ export function fxPreview(point) {
     spawnData(p.x, p.y, scaleFactor());
     startLoop();
   } else {
-    fxResult('success', { point: p, kind: 'find' });
+    classicFxResult('success', { point: p, kind: 'find' });
   }
   return true;
+}
+
+// ---------- Overdrive 门面桥接(按需动态加载, 关闭/经典模式零增量成本) ----------
+
+function isOverdriveStyle() {
+  return current.style === 'overdrive';
+}
+
+function buildOdConfig() {
+  return {
+    mode: current.mode,
+    style: current.style,
+    intensity: current.intensity,
+    followReducedMotion: current.followReducedMotion,
+    quality: current.quality,
+    frameMode: current.frameMode,
+    hoverEnabled: current.hoverEnabled,
+    hapticsEnabled: current.hapticsEnabled,
+    splashVariant: current.splashVariant,
+  };
+}
+
+function loadOverdriveModule() {
+  if (od) return Promise.resolve(od);
+  if (odFailed) return Promise.resolve(null);
+  if (!odLoading) {
+    odLoading = import('./overdrive/index.js').then((m) => {
+      od = m.Overdrive || m.default || null;
+      return od;
+    }).catch((err) => {
+      odFailed = true;
+      od = null;
+      try { console.warn('[effects] Overdrive 模块加载失败, 已回退经典特效', err); } catch (e) { /* ignore */ }
+      return null;
+    });
+  }
+  return odLoading;
+}
+
+function watchReduced() {
+  if (reducedMq || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  try {
+    reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedHandler = () => { syncOverdrive(); };
+    if (reducedMq.addEventListener) reducedMq.addEventListener('change', reducedHandler);
+    else if (reducedMq.addListener) reducedMq.addListener(reducedHandler);
+  } catch (e) {
+    reducedMq = null;
+    reducedHandler = null;
+  }
+}
+
+function unwatchReduced() {
+  if (reducedMq && reducedHandler) {
+    try {
+      if (reducedMq.removeEventListener) reducedMq.removeEventListener('change', reducedHandler);
+      else if (reducedMq.removeListener) reducedMq.removeListener(reducedHandler);
+    } catch (e) { /* ignore */ }
+  }
+  reducedMq = null;
+  reducedHandler = null;
+}
+
+function teardownOverdrive() {
+  unwatchReduced();
+  if (od && odLive) {
+    try { od.destroy(); } catch (e) { /* ignore */ }
+  }
+  odLive = false;
+}
+
+function startOverdriveModule(m) {
+  let ok = false;
+  try {
+    ok = m.init(buildOdConfig());
+  } catch (err) {
+    ok = false;
+    try { console.warn('[effects] Overdrive 初始化异常, 已回退经典特效', err); } catch (e) { /* ignore */ }
+  }
+  if (ok) {
+    odLive = true;
+    return true;
+  }
+  odFailed = true;
+  unwatchReduced();
+  try { m.destroy(); } catch (e) { /* ignore */ }
+  return false;
+}
+
+function syncOverdrive() {
+  if (!isOverdriveStyle() || odFailed || reducedBlocked()) {
+    teardownOverdrive();
+    if (current.mode === 'off') hideClassicCanvas();
+    return;
+  }
+  watchReduced();
+  if (od && odLive) {
+    try { od.configure(buildOdConfig()); } catch (e) { /* ignore */ }
+    return;
+  }
+  loadOverdriveModule().then((m) => {
+    if (!m || !isOverdriveStyle() || odFailed || reducedBlocked()) return;
+    if (!odLive) startOverdriveModule(m);
+  }).catch(() => { /* ignore */ });
+}
+
+function withOverdriveReady(fn) {
+  if (od && odLive) { fn(); return; }
+  if (odFailed) return;
+  loadOverdriveModule().then((m) => {
+    if (!m || !isOverdriveStyle() || reducedBlocked()) return;
+    if (!odLive && !startOverdriveModule(m)) return;
+    fn();
+  }).catch(() => { /* ignore */ });
+}
+
+function zoneElForKind(kind) {
+  let id = 'findResult';
+  if (kind === 'agg') id = 'aggResult';
+  else if (kind === 'distinct' || kind === 'top') id = 'statsResult';
+  return document.getElementById(id)
+    || document.querySelector('.panel.active .result-card')
+    || document.getElementById('findResult')
+    || document.body;
+}
+
+function dispatchOdResult(outcome, opts) {
+  if (!od || !odLive) return false;
+  if (outcome === 'cancelled') return true;
+  if (od.isReady && !od.isReady()) return true;
+  const o = opts || {};
+  const kind = o.kind || 'find';
+  if (outcome === 'error') {
+    const zone = zoneElForKind(kind);
+    let target = null;
+    if (zone && zone.querySelector) {
+      target = zone.querySelector('.result-status.err, .modal-error, .error, [data-kind="error"]')
+        || zone.querySelector('.result-status.err');
+    }
+    if (!target) target = zone;
+    return od.emit('splash', target, { variant: current.splashVariant, kind });
+  }
+  const zone = zoneElForKind(kind);
+  if (outcome === 'empty') {
+    return od.emit('pulse', zone, { empty: true, kind });
+  }
+  return od.emit('fire', zone, { kind });
+}
+
+export function fxClick(point, opts = {}) {
+  if (reducedBlocked()) return;
+  if (isOverdriveStyle() && !odFailed) {
+    // Overdrive 下点击执行不触发 charge, 避免与结果回来的光效重叠; 仅预热加载模块
+    if (!odLive) syncOverdrive();
+    return;
+  }
+  classicFxClick(point, opts);
+}
+
+const errFlashTimers = new WeakMap();
+
+function triggerErrorFlash(kind) {
+  if (current.mode === 'off' || reducedBlocked()) return;
+  const el = zoneElForKind(kind);
+  if (!el || !el.classList) return;
+  const prev = errFlashTimers.get(el);
+  if (prev) clearTimeout(prev);
+  el.classList.remove('fx-err-flash');
+  void el.offsetWidth;
+  el.classList.add('fx-err-flash');
+  const timer = setTimeout(() => {
+    el.classList.remove('fx-err-flash');
+    errFlashTimers.delete(el);
+  }, 460);
+  errFlashTimers.set(el, timer);
+}
+
+export function fxResult(outcome, opts = {}) {
+  if (outcome === 'cancelled') return;
+  if (outcome === 'error') triggerErrorFlash(opts && opts.kind);
+  if (isOverdriveStyle()) {
+    if (outcome === 'cancelled' || reducedBlocked()) return;
+    if (od && odLive) { dispatchOdResult(outcome, opts); return; }
+    if (odFailed) { classicFxResult(outcome, opts); return; }
+    withOverdriveReady(() => {
+      if (odFailed) classicFxResult(outcome, opts);
+      else dispatchOdResult(outcome, opts);
+    });
+    return;
+  }
+  classicFxResult(outcome, opts);
+}
+
+export function fxPreview(point) {
+  if (isOverdriveStyle()) {
+    if (current.mode === 'off' || reducedBlocked()) {
+      if (current.mode === 'off') hideClassicCanvas();
+      return false;
+    }
+    if (od && odLive) {
+      try { return Promise.resolve(od.preview(point || null)).catch(() => false); } catch (e) { return false; }
+    }
+    if (odFailed) return classicFxPreview(point);
+    return loadOverdriveModule().then((m) => {
+      if (!m || !isOverdriveStyle() || reducedBlocked()) return false;
+      if (!odLive && !startOverdriveModule(m)) return classicFxPreview(point);
+      return Promise.resolve(od.preview(point || null)).catch(() => false);
+    }).catch(() => false);
+  }
+  return classicFxPreview(point);
+}
+
+let lastThemeRingTs = 0;
+
+function spawnLocalThemeRing(originEl) {
+  const now = Date.now();
+  if (now - lastThemeRingTs < 120) return;
+  lastThemeRingTs = now;
+  let x = vw * 0.5;
+  let y = vh * 0.3;
+  let maxR = 64;
+  if (originEl && originEl.getBoundingClientRect) {
+    const r = originEl.getBoundingClientRect();
+    if (r.width > 0) {
+      x = r.left + r.width / 2;
+      y = r.top + r.height / 2;
+      maxR = Math.min(64, r.width * 0.6 + 18);
+    }
+  }
+  if (!ensureCanvas()) return;
+  addRing(x, y, { maxR, life: 320, width: 1.6, color: accentColor() });
+  startLoop();
+}
+
+export function fxThemePulse(originEl) {
+  if (current.mode === 'off' || reducedBlocked()) return;
+  spawnLocalThemeRing(originEl);
 }
 
 export function initEffects() {
   if (inited) return;
   inited = true;
+  if (isOverdriveStyle()) {
+    syncOverdrive();
+    return;
+  }
+  if (reducedBlocked()) {
+    clearAll();
+    return;
+  }
   ensureCanvas();
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearAll();
-  });
 }

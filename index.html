@@ -523,7 +523,7 @@
       </section>
 
       <section class="settings-sec">
-        <div class="settings-h">动效与反馈 <span class="hint">点击执行查询时的反馈特效；模式选「无特效」可完全关闭</span></div>
+        <div class="settings-h">动效与反馈 <span class="hint">查询与操作时的轻量视觉反馈；特效贴近边框显示，不遮挡数据内容</span></div>
         <div class="fx-grid">
           <label class="modal-field">
             <span>特效模式</span>
@@ -543,16 +543,51 @@
               <option value="ripple">水波纹</option>
               <option value="sparkle">星光</option>
               <option value="data">数据字符</option>
+              <option value="overdrive">过载 · 边界流光</option>
             </select>
           </label>
           <label class="modal-field">
             <span>强度 <span id="fxIntensityNow">60%</span></span>
             <input type="range" id="fxIntensity" min="0" max="100" step="5" value="60">
           </label>
-          <label class="check fx-reduced"><input type="checkbox" id="fxFollowReduced" checked> 跟随系统“减少动态效果”</label>
+          <div class="fx-checks">
+            <label class="check"><input type="checkbox" id="fxFollowReduced" checked> 跟随系统“减少动态效果”</label>
+          </div>
         </div>
+        <details class="fx-advanced" id="fxAdvanced">
+          <summary>高级特效参数</summary>
+          <div class="fx-grid fx-advanced-grid">
+            <label class="modal-field">
+              <span>渲染质量</span>
+              <select class="select" id="fxQuality">
+                <option value="auto">自动</option>
+                <option value="high">高</option>
+                <option value="medium">中</option>
+                <option value="low">低</option>
+              </select>
+            </label>
+            <label class="modal-field">
+              <span>帧率节奏</span>
+              <select class="select" id="fxFrameMode">
+                <option value="native">原生</option>
+                <option value="even">均匀抽帧</option>
+              </select>
+            </label>
+            <label class="modal-field">
+              <span>失败材质</span>
+              <select class="select" id="fxSplashVariant">
+                <option value="cryo">冰晶急冻</option>
+                <option value="water">水花</option>
+              </select>
+            </label>
+            <div class="fx-checks">
+              <label class="check"><input type="checkbox" id="fxHover"> 表格行悬停光框</label>
+              <label class="check"><input type="checkbox" id="fxHaptics"> 触觉反馈（设备支持时）</label>
+            </div>
+          </div>
+        </details>
         <div class="fx-actions">
-          <button class="btn slim" id="btnFxPreview" type="button">✨ 预览特效</button>
+          <button class="btn slim" id="btnFxPreview" type="button">预览特效</button>
           <span class="settings-now" id="fxNow"></span>
         </div>
       </section>

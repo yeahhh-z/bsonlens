@@ -73,12 +73,12 @@
 - 宽屏高视口下应用固定为视口高度，内容完整显示时不出现无意义页面滚动条；结果较多时仅在表格/JSON 区内部滚动，窗口缩小或高度不足时自动恢复页面滚动。
 - 左右栏折叠与宽度拖拽；查询体检（Explain）固定在左侧栏中，不挤占主表单区域。
 - 四套主题：夜航深色、白昼浅色、极夜纯黑、暖纸护眼；支持自定义主题色与界面字体。
-- 查询反馈特效：无特效 / 轻量 / 标准 / 炫彩，支持自动（按结果切换）、彩带、爆炸粒子、水波纹、星光和数据字符等样式，可调节强度并遵循系统「减少动态效果」。
+- 查询反馈特效：默认「自动」以主题色细涟漪为主，轻量精致不遮挡数据；新增可选「过载 · 边界流光」边界特效（WebGL2，贴合结果卡片外边缘显示冰晶/水花等短时反馈），支持无特效 / 轻量 / 标准 / 炫彩模式、强度调节、遵循系统「减少动态效果」，渲染质量、帧率节奏、失败材质等高级参数收纳在折叠面板中。
 - 查询历史默认仅保留最近 100 条记录（含收藏），可在「设置 → 查询历史与收藏」自定义为 1–2000 条，超出上限时自动清理旧记录；支持收藏、已保存查询管理与 JSON 导入/导出。
 
 ### 版本信息与应用更新
 
-- 版本号统一来自仓库根目录 `VERSION` 文件（当前首个版本 `0.0.1`），同步注入桌面窗口标题、本地健康接口、安装程序与前端「设置 → 关于与更新」。
+- 版本号统一来自仓库根目录 `VERSION` 文件（当前版本 `0.0.2`），同步注入桌面窗口标题、本地健康接口、安装程序与前端「设置 → 关于与更新」。
 - 应用内置检查更新：访问 GitHub Releases 官方接口，读取发布清单 `BsonLens-Update.json` 并比较 SemVer 版本号；不依赖第三方更新服务。
 - 安装版（当前用户安装 / 所有用户安装）支持应用内下载安装包、校验大小与 SHA-256，经用户确认后静默安装并自动重启；所有用户安装会由 Windows 请求 UAC 权限。
 - 便携版与源码/浏览器模式不会尝试覆盖运行中的程序，更新区域会给出提示并打开 Releases 页面手动下载。
@@ -104,14 +104,14 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `BsonLens-Setup-0.0.1-x64.exe` | **推荐**，标准 Windows 安装程序（Inno Setup），支持应用内更新 |
+| `BsonLens-Setup-0.0.2-x64.exe` | **推荐**，标准 Windows 安装程序（Inno Setup），支持应用内更新 |
 | `BsonLens_Windows_x64.zip` | 绿色免安装便携版，解压后运行 `BsonLens.exe` |
 | `SHA256SUMS.txt` | 发布文件 SHA-256 校验值 |
 | `BsonLens-Update.json` | 应用内更新清单（版本、安装包大小与 SHA-256），**发布时必须上传** |
 
 使用安装程序时：
 
-1. 运行 `BsonLens-Setup-0.0.1-x64.exe`，按向导选择「仅为我安装」或「为所有用户安装」；
+1. 运行 `BsonLens-Setup-0.0.2-x64.exe`，按向导选择「仅为我安装」或「为所有用户安装」；
 2. 在「选择目标位置」页面可修改安装目录（「仅为我安装」默认 `%LOCALAPPDATA%\Programs\BsonLens`，「为所有用户安装」默认 `C:\Program Files\BsonLens`）；
 3. 勾选是否创建桌面快捷方式，安装程序同时会创建开始菜单快捷方式与卸载入口；
 4. 安装完成后可直接启动 BsonLens，首次打开为空配置界面，按下方步骤添加 MongoDB 连接即可。
@@ -191,10 +191,10 @@ python bsonlens_desktop.py
 .\build_installer.bat
 ```
 
-脚本会读取根目录 `VERSION`，通过 `/DMyAppVersion` 传入 Inno Setup 并编译 `installer\BsonLens.iss`，输出（以当前 `VERSION=0.0.1` 为例）：
+脚本会读取根目录 `VERSION`，通过 `/DMyAppVersion` 传入 Inno Setup 并编译 `installer\BsonLens.iss`，输出（以当前 `VERSION=0.0.2` 为例）：
 
 ```text
-release\BsonLens-Setup-0.0.1-x64.exe
+release\BsonLens-Setup-0.0.2-x64.exe
 ```
 
 安装脚本配置位于 `installer\BsonLens.iss`，中文界面翻译位于 `installer\ChineseSimplified.isl`。安装程序支持 `/RELAUNCH=1` 参数，静默更新完成后自动重新启动应用。
@@ -210,7 +210,7 @@ release\BsonLens-Setup-0.0.1-x64.exe
 该脚本依次执行 `build_desktop.bat`、`build_installer.bat` 与 `build_release_meta.py`，在 `release\` 下生成：
 
 ```text
-release\BsonLens-Setup-0.0.1-x64.exe
+release\BsonLens-Setup-0.0.2-x64.exe
 release\BsonLens_Windows_x64.zip
 release\SHA256SUMS.txt
 release\BsonLens-Update.json
@@ -256,7 +256,7 @@ release\BsonLens-Update.json
 ```text
 bsonlens/
 ├── index.html                  # 主界面与弹窗 DOM
-├── VERSION                     # 应用版本号单一来源（当前 0.0.1）
+├── VERSION                     # 应用版本号单一来源（当前 0.0.2）
 ├── assets/
 │   ├── app.ico                 # 应用图标
 │   ├── css/

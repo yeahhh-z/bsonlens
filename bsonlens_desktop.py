@@ -89,6 +89,74 @@ def _enable_dpi_awareness():
         pass
 
 
+# 标题栏配色随应用内主题切换(与 assets/css/theme.css 的 --bg / --text / --border 对齐)
+TITLEBAR_THEMES = {
+    "dark": {"dark": True, "caption": "#0b1016", "text": "#e2eaf3", "border": "#223247"},
+    "light": {"dark": False, "caption": "#f4f6fa", "text": "#1c2733", "border": "#d6dfeb"},
+    "midnight": {"dark": True, "caption": "#05070a", "text": "#e6edf5", "border": "#1c2532"},
+    "sepia": {"dark": False, "caption": "#f3ead8", "text": "#3b3223", "border": "#dbcbaa"},
+}
+DEFAULT_TITLEBAR_THEME = "dark"
+
+
+def _colorref(hex_color):
+    """#rrggbb -> Win32 COLORREF (0x00BBGGRR)。"""
+    h = str(hex_color or "").lstrip("#")
+    if len(h) != 6:
+        return 0
+    try:
+        r = int(h[0:2], 16)
+        g = int(h[2:4], 16)
+        b = int(h[4:6], 16)
+    except ValueError:
+        return 0
+    return r | (g << 8) | (b << 16)
+
+
+def _dwm_set(hwnd, attr, value):
+    try:
+        val = ctypes.c_uint32(int(value) & 0xFFFFFFFF)
+        res = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            ctypes.c_void_p(int(hwnd)), ctypes.c_uint(int(attr)), ctypes.byref(val), ctypes.sizeof(val)
+        )
+        return res == 0
+    except Exception:
+        return False
+
+
+def _refresh_native_frame(hwnd):
+    """通知 DWM/窗口管理器重绘非客户区(标题栏), 主题切换立即生效。"""
+    try:
+        SWP_NOSIZE = 0x0001
+        SWP_NOMOVE = 0x0002
+        SWP_NOZORDER = 0x0004
+        SWP_NOACTIVATE = 0x0010
+        SWP_FRAMECHANGED = 0x0020
+        ctypes.windll.user32.SetWindowPos(
+            ctypes.c_void_p(int(hwnd)), None, 0, 0, 0, 0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+    except Exception:
+        pass
+
+
+def _apply_titlebar_theme(hwnd, theme):
+    """按应用内主题着色原生标题栏: 深/浅控件样式 + 标题底色/文字色/边框色。"""
+    if not hwnd:
+        return False
+    spec = TITLEBAR_THEMES.get(theme) or TITLEBAR_THEMES[DEFAULT_TITLEBAR_THEME]
+    dark = 1 if spec["dark"] else 0
+    ok = _dwm_set(hwnd, 20, dark)  # DWMWA_USE_IMMERSIVE_DARK_MODE
+    _dwm_set(hwnd, 19, dark)       # Win10 1809/1903 早期属性号
+    _dwm_set(hwnd, 33, 2)          # DWMWA_WINDOW_CORNER_PREFERENCE: 圆角
+    _dwm_set(hwnd, 38, 1)          # DWMWA_SYSTEMBACKDROP_TYPE: 关闭 Mica, 使用纯色标题栏
+    _dwm_set(hwnd, 35, _colorref(spec["caption"]))  # DWMWA_CAPTION_COLOR
+    _dwm_set(hwnd, 36, _colorref(spec["text"]))     # DWMWA_TEXT_COLOR
+    _dwm_set(hwnd, 34, _colorref(spec["border"]))   # DWMWA_BORDER_COLOR
+    _refresh_native_frame(hwnd)
+    return ok
+
+
 def _window_geometry(css_width, css_height):
     """按逻辑(CSS)像素计算初始窗口大小, 并限制在当前屏幕范围内。"""
     scale = 1.0
@@ -183,14 +251,45 @@ def _desktop_url(url):
 
 
 class DesktopApi:
-    """暴露给前端的最小桌面能力：应用内更新启动后安全关闭当前窗口。"""
+    """暴露给前端的最小桌面能力：应用内更新启动后安全关闭当前窗口、同步原生标题栏主题。"""
 
     def __init__(self):
         self._window = None
         self._closing = False
+        self._hwnd = 0
+        self._titlebar_theme = DEFAULT_TITLEBAR_THEME
 
     def attach(self, window):
         self._window = window
+
+    def _resolve_hwnd(self):
+        if self._hwnd:
+            return self._hwnd
+        window = self._window
+        if window is None:
+            return 0
+        try:
+            native = window.native
+            if native is not None:
+                self._hwnd = int(native.Handle.ToInt32())
+        except Exception:
+            self._hwnd = 0
+        return self._hwnd
+
+    def apply_theme(self, theme=None):
+        if theme is not None:
+            self._titlebar_theme = theme
+        hwnd = self._resolve_hwnd()
+        if not hwnd:
+            return False
+        return _apply_titlebar_theme(hwnd, self._titlebar_theme)
+
+    def set_window_theme(self, theme):
+        """前端调用: 将原生标题栏着色为当前页面主题(dark/light/midnight/sepia)。"""
+        name = str(theme or "").strip().lower()
+        if name not in TITLEBAR_THEMES:
+            name = DEFAULT_TITLEBAR_THEME
+        return self.apply_theme(name)
 
     def close_for_update(self):
         if self._closing:
@@ -268,8 +367,40 @@ def main(argv=None):
         )
         desktop_api.attach(window)
 
+        def _on_window_started():
+            # 窗口显示后拿到原生句柄, 应用初始标题栏主题并接管 pywebview 的系统主题监听
+            try:
+                window.events.shown.wait(15)
+            except Exception:
+                pass
+            try:
+                native = window.native
+                if native is not None and hasattr(native, "update_title_bar_theme"):
+                    # 系统深浅色变化时仍按应用内主题着色, 避免被 pywebview 覆写回系统色
+                    native.update_title_bar_theme = lambda: desktop_api.apply_theme()
+            except Exception:
+                log.exception("failed to hook native title bar theme")
+            try:
+                desktop_api.apply_theme()
+            except Exception:
+                log.exception("failed to apply initial title bar theme")
+
+        def _reapply_titlebar(*_args):
+            try:
+                if desktop_api._hwnd:
+                    desktop_api.apply_theme()
+            except Exception:
+                pass
+
+        try:
+            window.events.restored += _reapply_titlebar
+            window.events.maximized += _reapply_titlebar
+        except Exception:
+            pass
+
         icon_path = os.path.join(HERE, "assets", "app.ico")
         webview.start(
+            func=_on_window_started,
             gui="edgechromium",
             debug=args.debug,
             private_mode=False,

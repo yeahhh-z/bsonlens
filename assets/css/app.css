@@ -1728,7 +1728,14 @@ html[data-desktop="1"] #localServiceSec { display: none !important; }
   gap: 9px;
   align-items: end;
 }
-.fx-grid .fx-reduced { grid-column: 1 / -1; }
+.fx-checks {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.fx-checks .check { font-size: 11.5px; line-height: 1.45; }
 #fxIntensity { width: 100%; accent-color: var(--accent); cursor: pointer; }
 .fx-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #fxCanvas {
@@ -1738,6 +1745,33 @@ html[data-desktop="1"] #localServiceSec { display: none !important; }
   height: 100vh;
   pointer-events: none;
   z-index: 150;
+  display: none;
+}
+#fxCanvas.active { display: block; }
+.overdrive-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 35;
+  display: block;
+  background: transparent;
+}
+.overdrive-canvas.overdrive-preview { z-index: 75; }
+
+.fx-advanced {
+  margin-top: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.fx-advanced > summary { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.fx-advanced-grid { margin-top: 9px; }
+
+.fx-err-flash { animation: fxErrPulse .45s ease-out 1; }
+@keyframes fxErrPulse {
+  0% { box-shadow: 0 0 0 0 rgba(240, 90, 80, .28); }
+  100% { box-shadow: 0 0 0 6px rgba(240, 90, 80, 0); }
 }
 
 @media (max-width: 780px) {
@@ -1844,7 +1878,7 @@ html[data-theme="dark"] .write-mode-btn.free { color: #fbbf24; }
 .drawer-body .kv-key,
 .drawer-body .kv-val { min-width: 0; position: relative; }
 .drawer-body .kv-key { padding: 5px 44px 5px 8px; gap: 2px; }
-.drawer-body .kv-val { padding: 6px 46px 6px 10px; white-space: normal; }
+.drawer-body .kv-val { padding: 6px 46px 14px 10px; white-space: normal; }
 .kv-val-content { min-width: 0; white-space: pre-wrap; word-break: break-word; }
 .kv-field { display: contents; }
 .kv-field.is-filtered { display: none; }
@@ -1896,7 +1930,7 @@ html[data-theme="dark"] .write-mode-btn.free { color: #fbbf24; }
 }
 .kv-copy:hover, .kv-copy-name:hover { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
 .kv-copy.copied, .kv-copy-name.copied { border-color: var(--ok-border); color: var(--ok-text); background: var(--green-soft); }
-.kv-val .json-pre { margin: 0; max-width: 100%; box-sizing: border-box; white-space: inherit; }
+.kv-val .json-pre { margin: 0; max-width: 100%; box-sizing: border-box; white-space: inherit; min-height: 0; }
 .kv-val-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; }
 .kv-json-toggle {
   border: 1px solid var(--border);
@@ -1932,6 +1966,63 @@ html[data-theme="dark"] .write-mode-btn.free { color: #fbbf24; }
 .drawer-body.kv-nowrap .kv-val-content,
 .drawer-body.kv-nowrap .kv-val-content .json-pre { white-space: pre; word-break: normal; overflow-wrap: normal; }
 .drawer-body.kv-nowrap .kv-val-content { overflow-x: auto; max-width: 100%; }
+/* 字段栏高度拖拽: 拖动每栏底部横条上下拉伸, 双击恢复自适应 */
+.kv-row-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.kv-row-resize::after {
+  content: '';
+  width: 30px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--border-hover);
+  opacity: .55;
+  transition: width .12s ease, opacity .12s ease, background .12s ease;
+}
+.kv-row-resize:hover::after,
+.kv-row-resize.dragging::after {
+  width: 46px;
+  opacity: 1;
+  background: var(--accent);
+}
+.kv-row-resize.dragging::before {
+  content: attr(data-h);
+  position: absolute;
+  right: 8px;
+  top: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 15px;
+  pointer-events: none;
+}
+body.kv-resizing,
+body.kv-resizing * { cursor: row-resize !important; user-select: none !important; }
+.kv-field.kv-resized .kv-val { display: flex; flex-direction: column; height: var(--kv-h); overflow: hidden; }
+.kv-field.kv-resized .kv-val-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.kv-field.kv-resized .kv-val-content > .kv-val-bar { flex: 0 0 auto; }
+.kv-field.kv-resized .kv-val-content > .json-pre,
+.kv-field.kv-resized .kv-val-content > .kv-long {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  overflow: auto;
+}
 .result-table tbody tr.drawer-row-active { background: var(--accent-soft); }
 .result-table tbody tr.drawer-row-active td.col-pinned { background: var(--accent-soft); }
 /* ---------- 原始 Filter JSON 编辑 ---------- */

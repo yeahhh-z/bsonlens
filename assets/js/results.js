@@ -1576,7 +1576,20 @@ const DRAWER_WRAP_KEY = 'mqs_drawer_wrap';
 function loadDrawerWrapPref() {
   try { return localStorage.getItem(DRAWER_WRAP_KEY) !== '0'; } catch (e) { return true; }
 }
-const drawerState = { search: '', wrap: loadDrawerWrapPref(), collapsed: new Set() };
+const drawerState = { search: '', wrap: loadDrawerWrapPref(), collapsed: new Set(), heights: new Map() };
+const KV_FIELD_H_MIN = 72;
+const KV_FIELD_H_MAX = 8000;
+function applyDrawerHeights(body) {
+  if (!body) return;
+  body.querySelectorAll('.kv-field').forEach((field) => {
+    const key = field.getAttribute('data-kv-field') || '';
+    const h = drawerState.heights.get(key);
+    if (h) {
+      field.classList.add('kv-resized');
+      field.style.setProperty('--kv-h', `${h}px`);
+    }
+  });
+}
 
 function fieldTypeLabel(v, key) {
   if (v === null || v === undefined) return 'null';
@@ -1684,6 +1697,7 @@ function renderDocDetailHtml(doc) {
       <div class="kv-val" data-kv-val="${esc(k)}">
         <button type="button" class="kv-copy" data-copy-key="${esc(k)}" title="一键复制 ${esc(k)} 的值">复制</button>
         <div class="kv-val-content">${valHtml}</div>
+        <div class="kv-row-resize" data-kv-resize="${esc(k)}" role="separator" aria-orientation="horizontal" aria-label="上下拖动调整 ${esc(k)} 栏高度" title="上下拖动调整该栏高度，双击恢复自适应"></div>
       </div>
     </div>`;
   }).join('');
@@ -1805,6 +1819,7 @@ function renderDrawerDoc(doc, idJson, ctx, resetUi) {
   if (!body || !drawer || !mask) return;
   applyDrawerWidth();
   body.innerHTML = renderDocDetailHtml(doc);
+  applyDrawerHeights(body);
   body.classList.toggle('kv-nowrap', !drawerState.wrap);
   const wrapBtn = $('#btnDrawerWrap');
   if (wrapBtn) {
@@ -1977,6 +1992,13 @@ export function initDrawer() {
         const val = expText.closest('.kv-val');
         const pre = val ? val.querySelector('.kv-long') : null;
         if (!pre) return;
+        // 手动拖过高度的字段先恢复自适应, 否则固定高度会盖住展开/收起效果
+        const field = expText.closest('.kv-field');
+        if (field && field.classList.contains('kv-resized')) {
+          field.classList.remove('kv-resized');
+          field.style.removeProperty('--kv-h');
+          drawerState.heights.delete(field.getAttribute('data-kv-field') || '');
+        }
         const clamped = !pre.classList.contains('is-clamped');
         pre.classList.toggle('is-clamped', clamped);
         expText.textContent = clamped ? (expText.dataset.more || '展开全文') : (expText.dataset.less || '收起全文');
@@ -2052,6 +2074,78 @@ export function initDrawer() {
           btn.classList.remove('copied');
         }
       }, 1100);
+    });
+  }
+
+  // 文档详情: 字段栏底部上下拖动调整高度, 双击恢复自适应
+  if (body) {
+    body.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const handle = e.target.closest('.kv-row-resize');
+      if (!handle) return;
+      const field = handle.closest('.kv-field');
+      const val = field ? field.querySelector('.kv-val') : null;
+      if (!field || !val) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const key = field.getAttribute('data-kv-field') || '';
+      const startH = val.getBoundingClientRect().height;
+      let latest = Math.round(startH);
+      let lastY = e.clientY;
+      let moved = false;
+      let dragging = true;
+      let rafId = 0;
+      const setHeight = (h) => {
+        latest = Math.max(KV_FIELD_H_MIN, Math.min(KV_FIELD_H_MAX, Math.round(h)));
+        moved = true;
+        field.classList.add('kv-resized');
+        field.style.setProperty('--kv-h', `${latest}px`);
+        handle.dataset.h = `${latest}px`;
+      };
+      // 拖到窗口底部边缘时自动下滚抽屉并继续拉高, 便于一次拉开展示超长 XML
+      const tick = () => {
+        rafId = 0;
+        if (!dragging) return;
+        const pre = val.querySelector('.kv-val-content > .json-pre:not([hidden])');
+        const hasMore = !!pre && pre.clientHeight > 0 && pre.scrollHeight > pre.clientHeight + 2;
+        if (hasMore && window.innerHeight - lastY < 56 && latest < KV_FIELD_H_MAX && body) {
+          const before = body.scrollTop;
+          body.scrollTop = Math.min(body.scrollHeight - body.clientHeight, before + 12);
+          const scrolled = body.scrollTop - before;
+          if (scrolled > 0) setHeight(latest + scrolled);
+          if (latest < KV_FIELD_H_MAX) rafId = requestAnimationFrame(tick);
+        }
+      };
+      handle.classList.add('dragging');
+      document.body.classList.add('kv-resizing');
+      const onMove = (ev) => {
+        const dy = ev.clientY - lastY;
+        lastY = ev.clientY;
+        if (dy !== 0) setHeight(latest + dy);
+        if (!rafId && window.innerHeight - lastY < 56) rafId = requestAnimationFrame(tick);
+      };
+      const onUp = () => {
+        dragging = false;
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        handle.classList.remove('dragging');
+        document.body.classList.remove('kv-resizing');
+        delete handle.dataset.h;
+        if (moved) drawerState.heights.set(key, latest);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    body.addEventListener('dblclick', (e) => {
+      const handle = e.target.closest('.kv-row-resize');
+      if (!handle) return;
+      const field = handle.closest('.kv-field');
+      if (!field) return;
+      e.preventDefault();
+      field.classList.remove('kv-resized');
+      field.style.removeProperty('--kv-h');
+      drawerState.heights.delete(field.getAttribute('data-kv-field') || '');
     });
   }
 
